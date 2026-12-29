@@ -4,10 +4,12 @@ import fcntl
 import os
 import platform
 import re
+import secrets
 import shlex
 import shutil
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 from broadcast import BASE, CLI, REPO, REV, compare, gpus, loopback, packages, read, recipe_version
@@ -30,10 +32,10 @@ def confirm(question):
     return input(question + " [y/N] ").strip().lower() in {"y", "yes"}
 
 
-def run(*args, cwd=None):
+def run(*args, cwd=None, data=None):
     cmd = list(map(str, args))
     print("+", shlex.join(cmd), flush=True)
-    subprocess.run(cmd, check=True, cwd=cwd)
+    subprocess.run(cmd, check=True, cwd=cwd, input=data)
 
 
 def offer(*args, cwd=None):
@@ -204,35 +206,101 @@ def sdk(key, pkgs, update=None, extras=False):
     return offer("sudo", "pacman", "-U", paths[0], cwd=folder)
 
 
+CAMERA = Path("/dev/video10")
+MODULE = Path("/sys/module/v4l2loopback")
+OPTIONS = Path("/etc/modprobe.d/omarchy-broadcast.conf")
+BOOT = Path("/etc/modules-load.d/v4l2loopback.conf")
+EXAMPLE = Path("/usr/share/doc/omarchy-broadcast/examples/modprobe.d") / OPTIONS.name
+CAMERA_CONFIG = 'options v4l2loopback devices=1 video_nr=10 card_label="Omarchy Broadcast" exclusive_caps=1 max_buffers=4'
+
+
+def check_camera():
+    # Allow udev to create the node. Never open a camera to test it.
+    for _ in range(30):
+        if loopback() == str(CAMERA) and CAMERA.is_char_device():
+            return
+        time.sleep(0.1)
+    raise RuntimeError("Omarchy Broadcast did not appear at /dev/video10. Check DKMS and module options.")
+
+
+def camera_file_matches(path, stage, expected):
+    return (not path.is_symlink() and path.is_file() and path.samefile(stage)
+            and path.stat().st_size == len(expected) and path.read_bytes() == expected)
+
+
+def cleanup_camera_file(path, stage=None, expected=None):
+    try:
+        if not os.path.lexists(path):
+            return
+        # A concurrent installer may own the destination, even with identical text.
+        if stage is not None and not camera_file_matches(path, stage, expected):
+            print("Kept changed or unrelated file. Review", path)
+            return
+        run("sudo", "unlink", "--", path)
+    except (OSError, subprocess.SubprocessError, KeyboardInterrupt) as error:
+        print("Could not clean up. Review", path, error)
+
+
+def persist_camera():
+    # Hidden siblings are ignored by both config readers. Hard links publish
+    # without overwriting existing files and identify our writes during rollback.
+    staged = []
+    committed = False
+    try:
+        for path, data in ((OPTIONS, (CAMERA_CONFIG + "\n").encode()), (BOOT, b"v4l2loopback\n")):
+            stage = path.with_name(f".omarchy-broadcast-{secrets.token_hex(16)}.tmp")
+            staged.append((path, stage, data))
+            run("sudo", "install", "-Dm644", "--", "/dev/stdin", stage, data=data)
+            if stage.read_bytes() != data:
+                raise RuntimeError("Could not verify staged settings for " + str(path))
+        for path, stage, _ in staged:
+            run("sudo", "ln", "-T", "--", stage, path)
+        check_camera()
+        for path, stage, data in staged:
+            if not camera_file_matches(path, stage, data):
+                raise RuntimeError("Camera settings changed during setup. Review " + str(path))
+        committed = True
+    finally:
+        for path, stage, data in reversed(staged):
+            if not committed:
+                cleanup_camera_file(path, stage, data)
+            cleanup_camera_file(stage)
+
+
 def virtual_camera():
-    if loopback():
-        print("Camera output", loopback())
+    output = loopback()
+    if output:
+        print("Camera output", output)
         return
     print("No Omarchy Broadcast loopback found. See step 4", LINKS["base"])
     options = read("modprobe", "--showconfig", timeout=8)
-    target = Path("/etc/modprobe.d/omarchy-broadcast.conf")
-    boot = Path("/etc/modules-load.d/v4l2loopback.conf")
     if (options is None or any(line.split()[:2] == ["options", "v4l2loopback"]
                                for line in options.splitlines())
-            or any(os.path.lexists(p) for p in (target, boot, "/dev/video10"))
-            or Path("/sys/module/v4l2loopback").exists()):
+            or any(os.path.lexists(p) for p in (OPTIONS, BOOT, CAMERA)) or MODULE.exists()):
         print("Existing device, module or configuration, or unknown state. "
               "Merge manually if needed. No module will be unloaded.")
         return
-    example = Path("/usr/share/doc/omarchy-broadcast/examples/modprobe.d") / target.name
-    if not example.is_file():
+    if not EXAMPLE.is_file():
+        print("Missing backend example. Check", EXAMPLE)
         return
-    print(example.read_text())
-    print("Creates the virtual camera at boot. Check matching kernel headers and DKMS first.")
-    if confirm("Install these options and load v4l2loopback now and at boot?"):
-        with tempfile.TemporaryDirectory() as tmp:
-            source = Path(tmp) / boot.name
-            source.write_text("v4l2loopback\n")
-            for src, dst in ((example, target), (source, boot)):
-                run("sudo", "install", "-Dm644", src, dst)
-            print("Files to review if module loading fails:", target, boot)
-            run("sudo", "modprobe", "v4l2loopback")
-        print("Output", loopback() or "missing, check DKMS and reboot")
+    lines = [line.strip() for line in EXAMPLE.read_text().splitlines()
+             if line.strip() and not line.lstrip().startswith("#")]
+    if lines != [CAMERA_CONFIG]:
+        print("The package example differs from the supported camera settings. Review", EXAMPLE)
+        return
+    print(CAMERA_CONFIG)
+    print("Check matching kernel headers and DKMS first. Setup verifies the camera before saving",
+          OPTIONS, "and", BOOT)
+    if confirm("Load v4l2loopback now and enable it at boot if the camera works?"):
+        run("sudo", "modprobe", "--first-time", *shlex.split(CAMERA_CONFIG)[1:])
+        try:
+            check_camera()
+            persist_camera()
+        except (OSError, RuntimeError, subprocess.SubprocessError, KeyboardInterrupt):
+            print("The module may remain loaded for this session. Review", OPTIONS, "and", BOOT,
+                  "before retrying after reboot. Do not unload a camera in use.")
+            raise
+        print("Output", CAMERA)
 
 
 def backend(key, pkgs, repair=False):

@@ -21,7 +21,7 @@ omarchy plugin add https://github.com/vahiidl/omarchy-nvidia-broadcast.git --ena
 ```
 
 1. Choose a bar position and click the waveform icon. If the daemon is missing, **Setup** opens automatically.
-2. Choose **Install** next to **Broadcast backend** if missing. The terminal shows the AUR packages and asks before installing. Use matching kernel headers for v4l2loopback. On a new setup, review the virtual camera options and enable the daemon. If you already have a virtual camera, follow [the loopback guide](https://github.com/rsd/omarchy-broadcast/blob/main/docs/setup/loopback.md) to merge options safely.
+2. Choose **Install** next to **Broadcast backend** if missing. The terminal shows the AUR packages and asks before installing. Use matching kernel headers for v4l2loopback. On a new setup, review the virtual camera options and enable the daemon. With your approval, the wizard loads v4l2loopback and checks for the labeled device at `/dev/video10` before saving boot settings. If you already have a virtual camera, follow [the loopback guide](https://github.com/rsd/omarchy-broadcast/blob/main/docs/setup/loopback.md) to merge options safely.
 3. For RTX effects, install the [Linux NGC CLI](https://org.ngc.nvidia.com/setup/installers/cli) and choose **Install** by the SDK you want. Already set up? Use **Add effects** to extend an existing SDK. The wizard detects your GPU and checks the selected catalog with your existing NGC session.
 4. If the check fails, use **a** to request NVIDIA access, or **c** for first-time CLI setup. Review the recipe, license terms and download sizes, then confirm the local build and module install. Restart active services when convenient. Reopen **Setup** to check for missing effects. Run one wizard at a time. Adding models reuses installed backend modules. If a running service predates the new package, Setup suggests restarting it. **Repair** rebuilds the matching backend module without downloading the SDK again.
 5. Turn on the devices you want. Choose **Omarchy Broadcast** and **Omarchy Broadcast Mic** in your meeting or recording app. Start preview in Camera or Tuning. It stays above the controls while you scroll or switch tabs. Stop preview, close the panel or change camera to release it.
@@ -31,6 +31,10 @@ omarchy plugin add https://github.com/vahiidl/omarchy-nvidia-broadcast.git --ena
 | [VFX 1.3.0.0 Linux](https://catalog.ngc.nvidia.com/orgs/nvidia/maxine/resources/vfx_sdk_core) | Blur, image or video replacement, chair removal, video denoise | Relighting, upscale, HDR look, frame generation on supported output modes |
 | [AFX 3.0.0 Linux](https://catalog.ngc.nvidia.com/orgs/nvidia/teams/maxine/resources/maxine_linux_audio_effects_sdk) | Noise and room echo removal, Studio Voice and profiles | Headset restoration and [speaker focus by request](https://catalog.ngc.nvidia.com/orgs/nvidia/teams/maxine/models/afx_speaker_focus) |
 | [AR 1.2.0.0 Linux](https://catalog.ngc.nvidia.com/orgs/nvidia/maxine/resources/ar_sdk_core) | Eye contact and automatic framing | Look-away and framing options where exposed |
+
+### If virtual camera setup fails
+
+Check the running kernel’s headers and DKMS build. A failed module load leaves boot settings untouched. If saving the settings or checking the device again fails, the wizard attempts to remove only its own unchanged files. Check any reported paths under `/etc/modprobe.d/` and `/etc/modules-load.d/`. A working module can stay loaded until reboot. Leave cameras in use alone and retry after reboot if needed.
 
 ### Signing in once
 
