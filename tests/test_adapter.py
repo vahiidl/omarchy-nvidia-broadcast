@@ -1,0 +1,167 @@
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import broadcast as b
+import setup as wizard
+
+
+class Adapter(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        home = self.home = Path(tmp.name)
+        env = patch.dict(os.environ, {"HOME": str(home), "PATH": str(home),
+                                     "XDG_RUNTIME_DIR": str(home)}, clear=True)
+        env.start()
+        self.addCleanup(env.stop)
+        for cmd in ("omarchy-broadcast", "pacman", "hyprctl", "omarchy", "nvidia-smi", "systemctl",
+                    "sudo", "git", "makepkg", "curl", "yay"):
+            fake = home / cmd
+            fake.write_bytes(Path("tests/fake.py").read_bytes())
+            fake.chmod(0o700)
+        (home / "vercmp").symlink_to("/usr/bin/vercmp")
+
+    def test_partial(self):
+        with patch.object(b, "upstream", side_effect=AssertionError):
+            result = b.doctor()
+        vfx, afx, ar = result["sdks"]
+        self.assertEqual(vfx["missing"], ["hdr"])
+        self.assertEqual(vfx["selected"], ["background"])
+        self.assertEqual(vfx["comparison"], "update")
+        self.assertEqual(ar["module"], "absent")
+        self.assertFalse(afx["installed"])
+        self.assertEqual(result["cards"][0]["arch"], "sm_89")
+        self.assertFalse((self.home / "mutation").exists())
+
+    def test_versions(self):
+        self.assertEqual(b.compare("3.0-1", "3.0-2"), "rebuild")
+        self.assertEqual(b.compare("4.0-2", "3.0-2"), "newer")
+        self.assertEqual(b.compare("3.0-2", "3.0-2"), "equal")
+        self.assertEqual(b.compare("", "3.0-2"), "unknown")
+        with patch.object(b, "read", return_value="pkgver=1.2.3\npkgrel=4"):
+            self.assertEqual(b.upstream("ar"), "1.2.3-4")
+        with patch.object(b, "read", return_value="pkgver=$(false)\npkgrel=4"):
+            self.assertIsNone(b.upstream("ar"))
+        self.assertTrue(all(not s["online"] for s in b.doctor(True)["sdks"]))
+
+    def test_unknown_gpu(self):
+        for line in ["", "GTX 1660, 590.1, 7.5", "RTX, 560.50, 8.6", "RTX, 610.1, 8.7"]:
+            with patch.object(b, "read", return_value=line), self.assertRaises(RuntimeError):
+                wizard.architecture()
+
+    def test_view(self):
+        data = b.view()
+        controls = {s["id"]: s for s in data["controls"]}
+        self.assertFalse(controls["effect.video.hdr"]["enabled"])
+        self.assertTrue(controls["effect.privacy"]["config"])
+        self.assertEqual(controls["camera.focus.pan"]["camera"], "camera:1")
+        self.assertNotIn("camera", controls["mic.input.enabled"])
+        self.assertIn(" ", data["gallery"][0]["value"])
+        self.assertFalse((self.home / "mutation").exists())
+
+    def test_offline(self):
+        (self.home / "offline").touch()
+        self.assertIn("Daemon", b.view()["error"])
+        (self.home / b.CLI).unlink()
+        self.assertIn("Install", b.view()["error"])
+        self.assertEqual(b.doctor()["sdks"][0]["module"], "unknown")
+
+    def test_selection(self):
+        with patch.object(wizard, "confirm", return_value=True):
+            self.assertEqual(wizard.selection("vfx"), ["--preset", "all"])
+            audio = wizard.selection("afx")[1]
+            self.assertIn("studio_voice-48k", audio)
+            self.assertIn("superres-16k_to_48k", audio)
+            self.assertIn("speaker_focus-48k", audio)
+            self.assertEqual(wizard.selection("ar")[1], "broadcast")
+        with patch.object(wizard, "confirm", return_value=False):
+            self.assertTrue(wizard.sdk("ar", {"maxine-ar-sdk-local": "5.0-1"}))
+
+    def test_wrong_recipe(self):
+        with patch.object(wizard, "run") as run, patch.object(wizard, "confirm", return_value=True), patch("builtins.input", return_value="l"):
+            with self.assertRaisesRegex(RuntimeError, "revision"):
+                wizard.sdk("ar", {})
+            self.assertEqual(run.call_count, 3)
+
+    def test_backend(self):
+        with patch.object(wizard, "offer", return_value=False) as offer:
+            wizard.backend("ar", {"omarchy-broadcast-git": "1", "omarchy-broadcast-maxine-vfx-git": "1"})
+            self.assertEqual(offer.call_args_list[0].args, ("yay", "-S", "omarchy-broadcast-git",
+                "omarchy-broadcast-maxine-vfx-git", "omarchy-broadcast-maxine-ar-git"))
+            self.assertIn("try-restart", offer.call_args_list[-1].args)
+
+    def test_conflict(self):
+        with patch.object(wizard, "loopback", return_value=""), patch.object(wizard, "read",
+                return_value="options v4l2loopback devices=2"), patch.object(wizard, "run") as run:
+            wizard.virtual_camera()
+            run.assert_not_called()
+
+    def test_build(self):
+        def simulate(*args, **kwargs):
+            if args[0] == "git":
+                return wizard.REV
+            if args[0] == "pacman":
+                return "maxine-ar-sdk-local " + b.BASE["ar"]
+        with patch.dict(os.environ, MAXINE_AR_ARCHS="sm_75"), patch.object(wizard, "run"), \
+                patch.object(wizard, "read", side_effect=simulate), patch.object(wizard, "offer") as offer, \
+                patch.object(wizard, "confirm", return_value=True), patch("builtins.input", return_value="l"), \
+                patch.object(wizard, "architecture", return_value="sm_89"), \
+                patch.object(subprocess, "run") as make, \
+                patch.object(subprocess, "check_output", return_value="/tmp/test.pkg.tar"):
+            wizard.sdk("ar", {})
+            self.assertNotIn("MAXINE_AR_ARCHS", make.call_args.kwargs["env"])
+            self.assertEqual(offer.call_args.args[:3], ("sudo","pacman","-U"))
+
+    def test_existing_account(self):
+        for key, tag in [("afx", "maxine_linux_audio_effects_sdk:3.0.0"),
+                         ("ar", "ar_sdk_core:1.2.0.0_linux"), ("vfx", "vfx_sdk_core:1.3.0.0_linux")]:
+            with patch.object(wizard.shutil, "which", return_value="/usr/bin/ngc"), \
+                    patch.object(subprocess, "run") as call, patch("builtins.input", side_effect=AssertionError):
+                call.return_value.returncode = 0
+                wizard.connect(key, b.BASE[key])
+                self.assertEqual(call.call_count, 1)
+                self.assertIn("nvidia/maxine/" + tag, call.call_args.args[0])
+                for stream in ("stdin", "stdout", "stderr"):
+                    self.assertEqual(call.call_args.kwargs[stream], subprocess.DEVNULL)
+
+    def test_ngc_guided_retry(self):
+        with patch.object(wizard.shutil, "which", return_value="/usr/bin/ngc"), \
+                patch.object(wizard, "catalog_access", side_effect=[False, False, True]), \
+                patch.object(wizard, "visit") as visit, patch.object(wizard, "run") as run, \
+                patch("builtins.input", side_effect=["a", "", "c", "n"]):
+            wizard.connect("vfx", b.BASE["vfx"])
+            visit.assert_called_once_with("vfx")
+            run.assert_called_once_with("ngc", "config", "set")
+
+    def test_update_pins_and_rechecks(self):
+        self.assertEqual(wizard.update_source("ar", "1.1-1", b.BASE["ar"]), b.REV)
+        with self.assertRaises(RuntimeError):
+            wizard.update_source("ar", "1.4-1", b.BASE["ar"])
+        with patch.object(wizard, "upstream", return_value="2.0-1"), \
+                patch.object(wizard, "read", return_value="c"*40 + "\trefs/heads/main"):
+            self.assertEqual(wizard.update_source("ar", "1.3-1", "2.0-1"), "c"*40)
+            with self.assertRaises(RuntimeError):
+                wizard.update_source("ar", "1.3-1", "1.9-2")
+
+    def test_online_and_cached(self):
+        (self.home / "online").touch()
+        result = b.doctor(True)
+        self.assertEqual(result["backend"]["comparison"], "equal")
+        self.assertEqual([s["comparison"] for s in result["sdks"]], ["update","equal","unknown"])
+        with patch.object(b, "upstream", side_effect=AssertionError):
+            self.assertEqual(b.doctor(cached=result["versions"])["sdks"], result["sdks"])
+
+    def test_install_groups(self):
+        data = b.view()
+        by_key = {row["key"]: row for row in data["addOns"]}
+        self.assertEqual(by_key["vfx"]["names"], ["HDR"])
+        self.assertTrue(by_key["vfx"]["extra"])
+        self.assertFalse(by_key["ar"]["extra"])
+        self.assertEqual(b.missing_stages([dict(id="hdr", reason="GPU busy")]), [])
+        settings = [dict(needsInstall=True)]
+        self.assertEqual(b.additions(settings, None), [])
+        self.assertFalse(settings[0]["needsInstall"])

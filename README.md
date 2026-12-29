@@ -1,0 +1,55 @@
+# NVIDIA Broadcast (Unofficial) for Omarchy
+
+**0.1.0** · [Setup help](AGENTS.md) · [Compatibility](PLAN.md)
+
+Use your camera and microphone with [omarchy-broadcast](https://github.com/rsd/omarchy-broadcast) from the Omarchy bar. Preview your video, replace a background, clean up your mic or add eye contact. Setup checks which effects your machine can run and helps you get the missing pieces.
+
+Independent community plugin. NVIDIA does not provide or support this Linux integration. The NVIDIA Broadcast application, SDKs, models and credentials are separate. This plugin and the daemon come from different projects.
+
+## Install
+
+You need x86-64 Omarchy, Python 3, Git and an AUR helper. Tested with Omarchy 4.6.3 and the 0.57.7 daemon. Review the source before installation. Omarchy plugins run with your account's permissions.
+
+```sh
+omarchy plugin add https://github.com/vahiidl/omarchy-nvidia-broadcast.git --enable
+```
+
+1. Choose a bar position and click the camera icon. If the daemon is missing, **Setup** opens automatically.
+2. Choose **Install** next to **Broadcast backend** if missing. The terminal shows the AUR packages and asks before installing. Use matching kernel headers for v4l2loopback. On a new setup, review the virtual camera options and enable the daemon. If you already have a virtual camera, follow [the loopback guide](https://github.com/rsd/omarchy-broadcast/blob/main/docs/setup/loopback.md) to merge options safely.
+3. For RTX effects, install the [Linux NGC CLI](https://org.ngc.nvidia.com/setup/installers/cli) and choose **Install** by the SDK you want. Already set up? Use **Add effects** to extend an existing SDK. The wizard detects your GPU and checks the selected catalog with your existing NGC session.
+4. If the check fails, use **a** to request NVIDIA access, or **c** for first-time CLI setup. Review the recipe, license terms and download sizes, then confirm the local build and module install. Restart active services when convenient. Reopen **Setup** to check for missing effects.
+5. Turn on the devices you want. Choose **Omarchy Broadcast** and **Omarchy Broadcast Mic** in your meeting or recording app. A preview uses the camera until stopped, the tab changes or the panel closes.
+
+| Choose | Standard effects | Optional features |
+| --- | --- | --- |
+| [VFX 1.3.0.0 Linux](https://catalog.ngc.nvidia.com/orgs/nvidia/maxine/resources/vfx_sdk_core) | Blur, image or video replacement, chair removal, video denoise | Relighting, upscale, HDR look, frame generation on supported output modes |
+| [AFX 3.0.0 Linux](https://catalog.ngc.nvidia.com/orgs/nvidia/teams/maxine/resources/maxine_linux_audio_effects_sdk) | Noise and room echo removal, Studio Voice and profiles | Headset restoration and [speaker focus by request](https://catalog.ngc.nvidia.com/orgs/nvidia/teams/maxine/models/afx_speaker_focus) |
+| [AR 1.2.0.0 Linux](https://catalog.ngc.nvidia.com/orgs/nvidia/maxine/resources/ar_sdk_core) | Eye contact and automatic framing | Look-away and framing options where exposed |
+
+### Signing in once
+
+Use one NVIDIA Developer Program account for the catalog and [personal key](https://org.ngc.nvidia.com/setup/personal-keys). Choose **NGC Catalog** access. Enter the key only in NVIDIA's terminal prompt. Press Enter to accept the format in brackets. For a personal account with one organization, Enter usually also accepts that organization and `no-team`. If multiple organizations are listed, choose the one granted Maxine access. [NVIDIA's walkthrough](https://docs.nvidia.com/ngc/ngc-catalog-user-guide) covers accounts and access.
+
+The wizard downloads through NVIDIA's authenticated CLI and the [pinned SDK recipes](https://github.com/rsd/omarchy-nvidia-sdks/tree/cd5b27b936be74489bf3d95adbd041dbedd8cd87). A core download alone lacks the feature libraries and GPU-specific models. NVIDIA controls access. Keep the resulting packages private. Review NVIDIA's applicable licence and the recipe's unofficial Arch compatibility shim before use.
+
+**Prefer an agent?** Ask it to read [AGENTS.md](AGENTS.md), check your GPU and installed modules, then help you get the SDKs for the effects you want. Keep login and key entry in your own terminal.
+
+## Controls and privacy
+
+- **Camera** switches sources, starts a local preview and controls video effects. Choose a gallery item to replace the background. **Don’t replace background** is selected whenever replacement is inactive, including while blur is on. Selecting it during replacement returns to the original background. Put images in the `omarchy-broadcast` subfolder of your Pictures directory and video in the corresponding Videos subfolder. Reopen the panel.
+- **Mic** selects a device, gain, processing, default routing and supported effects. Broadcast Mic persists at login. Disabling processing passes through raw audio. Turning off the virtual microphone may switch apps to a physical mic. Use your app or hardware to mute. Idle passthrough with zero clients is normal.
+- **Tuning** groups hardware settings into Picture, Framing, Exposure and Output. Scroll anywhere over a slider and drag to edit. Under **Output**, enable **Hide the camera when an effect can't run** if you need to hide unprocessed frames during failures or startup. Check your away image and fallback choice before a call.
+- **Setup** reports package versions, modules and unavailable stages separately. The daemon decides which effects can run together. It may fall back to raw video or audio. A selected stage alone cannot prove successful processing during a call.
+
+The panel follows the daemon's settings. There is no separate transparent camera output, speaker playback processing, offline file processor or NVIDIA MCP server in this integration. The [NVIDIA app](https://www.nvidia.com/en-us/geforce/broadcasting/broadcast-app/) has a different feature set. Use the daemon CLI for automation.
+
+## Updates and recovery
+
+- Update a Git-managed widget with `omarchy plugin update vahid.nvidia-broadcast`. A hand-copied installation needs manual replacement. Keep any backup outside the plugins directory.
+- Opening **Setup** with a running backend checks four public GitHub files over HTTPS. Results stay in memory for 15 minutes. Disable automatic checks in the bar widget settings with `checkUpdates` set to false. **Check now** requests a fresh comparison. No device identifiers, local files or credentials are sent by the version check.
+- **Update** appears only for newer SDK recipes or a higher backend version number. Backend comparisons use the upstream Cargo version and omit Git commits and AUR revisions. SDK checks cover package versions and rebuilds. When a recipe is newer than the bundled one, the wizard verifies the selected version and asks you to review the exact revision before running it. Backend installs preserve the existing `-git` or `-bin` family.
+- If NVIDIA access is pending, the core supports CPU audio. For open-model backgrounds, install [ONNX Runtime](https://github.com/rsd/omarchy-onnxruntime/blob/main/INSTALL.md) 1.29 or newer and rerun base setup.
+- If the widget fails, use `omarchy plugin disable vahid.nvidia-broadcast`. Your devices remain available through the daemon CLI. Re-enable with `omarchy plugin enable vahid.nvidia-broadcast` or remove with `omarchy plugin remove vahid.nvidia-broadcast`.
+- To retire the backend too, switch apps to physical devices first. Restore default mic routing with `omarchy-broadcast mic restore-default` if you changed it, then use `omarchy-broadcast mic off`. Disable only services you enabled. Follow the [backend](https://github.com/rsd/omarchy-broadcast/blob/main/INSTALL.md) and [SDK removal instructions](https://github.com/rsd/omarchy-nvidia-sdks/blob/main/INSTALL.md). Preserve shared loopback options and any unrelated modules.
+
+[Diagnostics, terminal setup and test coverage](AGENTS.md) · [MIT licence](LICENSE)

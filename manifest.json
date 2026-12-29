@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "id": "vahid.nvidia-broadcast",
+  "name": "NVIDIA Broadcast (Unofficial)",
+  "version": "0.1.0",
+  "author": "vahid",
+  "license": "MIT",
+  "description": "Control omarchy-broadcast and set up NVIDIA Maxine camera, face and microphone effects. Requires a separate backend and NVIDIA downloads for GPU effects.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Broadcast.qml"
+  },
+  "barWidget": {
+    "displayName": "NVIDIA Broadcast (Unofficial)",
+    "description": "Preview video, tune effects and check Maxine SDKs.",
+    "category": "Media",
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "refreshIntervalSec": 5,
+      "checkUpdates": true
+    },
+    "schema": [
+      {
+        "key": "refreshIntervalSec",
+        "type": "integer",
+        "label": "Refresh while open (seconds)",
+        "min": 2,
+        "max": 120,
+        "step": 1,
+        "defaultValue": 5
+      },
+      {
+        "key": "checkUpdates",
+        "type": "boolean",
+        "label": "Check GitHub versions when opening Setup",
+        "defaultValue": true
+      }
+    ]
+  }
+}

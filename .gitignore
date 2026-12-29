@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*.pkg.tar*
+*.trtpkg
+*.so*
+*.zip
+*.tar*
+.ngc/
+.env*
+selection.conf
