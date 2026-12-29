@@ -1,9 +1,19 @@
 import QtQuick
 import Quickshell
 import qs.Commons as Commons
+import qs.Ui
 
 ShellRoot {
   id: lab
+  PluginBarApi {
+    id: testBar
+    pluginId: "vahid.nvidia-broadcast"
+    moduleName: pluginId
+    barSize: 26
+    fontFamily: Commons.Style.font.family
+    barForeground: Commons.Color.foreground
+    urgent: Commons.Color.urgent
+  }
   property var widget
   property int index: 0
   property int seq: 0
@@ -53,6 +63,11 @@ ShellRoot {
         if (!w.needsUpdate(vfx) || w.needsUpdate(afx) || w.needsUpdate(ar) ||
             w.needsUpdate(Object.assign({}, vfx, {online:false})) || w.stateText(afx) !== "Up to date")
           console.error("update visibility")
+        if (!w.canBuildUpdate(vfx) || w.canBuildUpdate(Object.assign({}, vfx, {pinnedComparison:"equal"})))
+          console.error("recipe update eligibility")
+        if (w.installedAhead(afx) ||
+            !w.installedAhead(Object.assign({}, afx, {online:false, pinnedComparison:"newer"})))
+          console.error("newer installed SDK")
       }
       if (lab.index === 3) {
         w.playbackEffect = "rnnoise"
@@ -110,9 +125,24 @@ ShellRoot {
         Quickshell.execDetached(["bash","-c","if ! kill -0 $(cat ~/preview) 2>/dev/null; then touch ~/released; fi"])
         if (w.previewing || w.frame) console.error("preview still open")
         w.open()
-      } else {
+      } else if (lab.index === 13) {
         if (w.alive || w.page !== "setup" || !w.warning) console.error("offline")
-        else console.log("TEST OK")
+        w.close()
+        w.bar = testBar
+        const share = w.data.find(o => o.objectName === "transparentCamera")
+        // Exercise the real indicator without opening a device.
+        share.command = ["sleep", "8"]
+        share.running = true
+      } else if (lab.index === 14) {
+        const button = lookup(w, "broadcastButton")
+        if (!button.active || button.labelText !== "LIVE" || !button.text) console.error("live label")
+        testBar.vertical = true
+      } else {
+        const button = lookup(w, "broadcastButton")
+        if (!button.vertical || button.labelText || !button.text || !button.tooltipText.includes("Alpha") ||
+            button.implicitWidth > testBar.barSize) console.error("vertical live indicator")
+        w.data.find(o => o.objectName === "transparentCamera").running = false
+        console.log("TEST OK")
         Qt.quit()
       }
       lab.index++

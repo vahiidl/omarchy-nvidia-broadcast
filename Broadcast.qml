@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
@@ -70,6 +71,12 @@ Panel {
   function needsUpdate(component) {
     return !!component.installed && (!!component.online || !component.key) &&
         ["update","rebuild"].includes(component.comparison)
+  }
+  function canBuildUpdate(sdk) {
+    return needsUpdate(sdk) && ["update", "rebuild"].includes(sdk.pinnedComparison)
+  }
+  function installedAhead(sdk) {
+    return !!sdk.installed && sdk.pinnedComparison === "newer"
   }
   function backgroundSelection(mode, saved) {
     return mode.value === "replace" ? (saved || t("custom")) : ""
@@ -329,23 +336,46 @@ Panel {
 
   MediaJob { id: speakers }
   MediaJob { id: recording }
-  MediaJob { id: alpha }
+  MediaJob { id: alpha; objectName: "transparentCamera" }
 
-  ShellIpc {
+  Commons.ShellIpc {
     target: root.ipcTarget
     function open(): void { root.open() }
     function close(): void { root.close() }
     function toggle(): void { root.toggle() }
     function restart(): string { return root.restart() ? "requested" : "busy" }
-    function status(): string { return "0.2.1 " + root.summary + (root.tasks ? " · " + root.tasks : "") + (root.warning ? " · check panel" : "") }
+    function status(): string { return "0.2.2 " + root.summary + (root.tasks ? " · " + root.tasks : "") + (root.warning ? " · check panel" : "") }
+  }
+
+  Component {
+    id: waveform
+    Item {
+      width: 14
+      height: 14
+      Repeater {
+        model: [4, 10, 6, 14, 4]
+        Rectangle {
+          required property int index
+          required property int modelData
+          x: index * 3
+          width: 2
+          height: modelData
+          anchors.verticalCenter: parent.verticalCenter
+          color: button.active ? button.activeColor : button.foreground
+        }
+      }
+    }
   }
 
   BarIconButton {
     id: button
     anchors.fill: parent
     bar: root.bar
-    text: "󰄀"
-    labelText: alpha.running ? root.t("live") : ""
+    // A horizontal LIVE label extends beyond narrow side bars.
+    objectName: "broadcastButton"
+    iconComponent: alpha.running ? null : waveform
+    text: alpha.running ? "󰻒" : ""
+    labelText: alpha.running && !button.vertical ? root.t("live") : ""
     tooltipText: root.tasks || root.t("title")
     active: !!root.tasks || root.warning !== ""
     onPressed: root.toggle()
@@ -377,13 +407,13 @@ Panel {
         function onTuningChanged() { scroll.contentY = 0 }
       }
       Column {
-        id: top
+        id: panelHeader
         width: parent.width
         spacing: Style.space(7)
         RowLayout {
           width: parent.width
           Copy { Layout.fillWidth: true; text: root.t("title"); font.bold: true; font.pixelSize: Style.font.title }
-          Hint { width: implicitWidth; text: root.t("unofficial") }
+          Hint { Layout.preferredWidth: implicitWidth; text: root.t("unofficial") }
         }
         Hint { visible: !!root.tasks; text: root.tasks; color: root.accent; opacity: 1 }
         Hint { text: root.loaded ? root.summary : root.t("loading") }
@@ -465,7 +495,7 @@ Panel {
         id: scroll
         objectName: "settingsScroll"
         onHeightChanged: if (height > 0 && contentY > 0) returnToBounds()
-        anchors { top: top.bottom; topMargin: Style.space(10); left: parent.left; right: parent.right; bottom: parent.bottom }
+        anchors { top: panelHeader.bottom; topMargin: Style.space(10); left: parent.left; right: parent.right; bottom: parent.bottom }
         contentWidth: width
         contentHeight: column.implicitHeight
         boundsBehavior: Flickable.StopAtBounds
@@ -545,6 +575,7 @@ Panel {
           Repeater {
             model: root.addOns
             RowLayout {
+              id: addition
               required property var modelData
               width: column.width
               spacing: Style.space(12)
@@ -552,18 +583,18 @@ Panel {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
                 spacing: Style.space(3)
-                Copy { Layout.fillWidth: true; text: root.t(modelData.key); font.bold: true }
+                Copy { Layout.fillWidth: true; text: root.t(addition.modelData.key); font.bold: true }
                 Hint {
                   Layout.fillWidth: true
-                  text: modelData.restart ? root.t("restartHint") : modelData.key === "ar" ? root.t("arHint") : modelData.names.join(", ")
+                  text: addition.modelData.restart ? root.t("restartHint") : addition.modelData.key === "ar" ? root.t("arHint") : addition.modelData.names.join(", ")
                 }
               }
               Action {
                 Layout.fillWidth: false
-                text: root.t(modelData.restart ? "setup" : "install")
+                text: root.t(addition.modelData.restart || addition.modelData.extra ? "setup" : "install")
                 onClicked: {
-                  if (modelData.restart) root.page = "setup"
-                  else root.setup(modelData.key, modelData.extra ? ["--extras"] : [])
+                  if (addition.modelData.restart || addition.modelData.extra) root.page = "setup"
+                  else root.setup(addition.modelData.key)
                 }
               }
             }
@@ -644,7 +675,7 @@ Panel {
           width: parent.width
           Copy { Layout.fillWidth: true; text: row.s.label }
           Hint {
-            width: implicitWidth
+            Layout.preferredWidth: implicitWidth
             text: Commons.I18n.formatNumber(slider.liveValue) + (row.s.unit ? " " + row.s.unit : "")
           }
         }
@@ -787,7 +818,7 @@ Panel {
     spacing: Style.space(10)
     readonly property var info: root.report
     readonly property var base: info.backend || ({})
-    Hint { visible: !!info.error; text: info.error || "" }
+    Hint { visible: !!setupPage.info.error; text: setupPage.info.error || "" }
     RowLayout {
       width: parent.width
       ColumnLayout {
@@ -860,7 +891,9 @@ Panel {
         id: card
         required property var modelData
         readonly property var sdk: modelData
-        readonly property bool update: root.needsUpdate(sdk)
+        readonly property bool update: root.canBuildUpdate(sdk)
+        readonly property bool ahead: root.installedAhead(sdk)
+        readonly property bool newerRecipe: ahead || (root.needsUpdate(sdk) && sdk.target !== sdk.pinned)
         readonly property bool missing: !sdk.installed && !!root.report.packages && sdk.module !== "available"
         readonly property bool repair: !sdk.restart && !!sdk.installed && ["absent","unavailable"].includes(sdk.module)
         readonly property bool extra: !sdk.restart && !!sdk.installed && sdk.module === "available" && sdk.missing.length > 0
@@ -889,11 +922,21 @@ Panel {
           }
           Action {
             Layout.fillWidth: false
-            visible: card.update || card.missing || card.extra || card.repair
+            visible: card.update || card.missing || (card.extra && !card.ahead) || card.repair
             enabled: !doctor.running
             text: root.t(card.update ? "upgrade" : card.missing ? "install" : card.repair ? "fix" : "add")
-            onClicked: root.setup(card.sdk.key, card.update ? ["--update", card.sdk.target] : card.repair ? ["--repair-module"] : card.extra ? ["--extras"] : [])
+            onClicked: root.setup(card.sdk.key, card.update ? ["--update", card.sdk.pinned] : card.repair ? ["--repair-module"] : card.extra ? ["--extras"] : [])
           }
+        }
+        Hint {
+          visible: card.newerRecipe
+          text: root.t(card.ahead ? "installedAhead" : "recipeAhead").arg(card.sdk.pinned)
+        }
+        Action {
+          visible: card.newerRecipe
+          width: parent.width
+          text: root.t("recipeGuide")
+          onClicked: root.link("https://github.com/rsd/omarchy-nvidia-sdks/blob/main/INSTALL.md")
         }
         Hint {
           visible: card.sdk.module !== "available" && !card.missing

@@ -173,11 +173,14 @@ class Adapter(unittest.TestCase):
         self.assertEqual(wizard.update_source("ar", "1.1-1", b.BASE["ar"]), b.REV)
         with self.assertRaises(RuntimeError):
             wizard.update_source("ar", "1.4-1", b.BASE["ar"])
-        with patch.object(wizard, "upstream", return_value="2.0-1"), \
-                patch.object(wizard, "read", return_value="c"*40 + "\trefs/heads/main"):
-            self.assertEqual(wizard.update_source("ar", "1.3-1", "2.0-1"), "c"*40)
-            with self.assertRaises(RuntimeError):
-                wizard.update_source("ar", "1.3-1", "1.9-2")
+        with patch.object(wizard, "read", side_effect=AssertionError):
+            with self.assertRaisesRegex(RuntimeError, "Update the plugin"):
+                wizard.update_source("ar", "1.3-1", "2.0-1")
+
+    def test_extras_keep_newer_sdk(self):
+        with patch.object(wizard, "run", side_effect=AssertionError):
+            with self.assertRaisesRegex(RuntimeError, "Keeping the installed SDK"):
+                wizard.sdk("ar", {"maxine-ar-sdk-local": "2.0-1"}, extras=True)
 
     def test_online_and_cached(self):
         (self.home / "online").touch()

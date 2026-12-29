@@ -1,10 +1,16 @@
-# NVIDIA Broadcast (Unofficial) for Omarchy
+# <img src="docs/icon.svg" width="38" alt=""> NVIDIA Broadcast (Unofficial) for Omarchy
 
-**0.2.1** · [Setup help](AGENTS.md) · [Compatibility](PLAN.md)
+**0.2.2** · [Setup help](AGENTS.md) · [Compatibility](PLAN.md)
 
 Use your camera and microphone with [omarchy-broadcast](https://github.com/rsd/omarchy-broadcast) from the Omarchy bar. Preview your video, replace a background, clean up your mic or add eye contact. Setup checks which effects your machine can run and helps you get the missing pieces.
 
 Independent community plugin. NVIDIA does not provide or support this Linux integration. The NVIDIA Broadcast application, SDKs, models and credentials are separate. This plugin and the daemon come from different projects.
+
+[![See eye contact, automatic framing, background blur, lighting, noise removal and replacement in 16 seconds](docs/demo.gif)](https://github.com/vahiidl/omarchy-nvidia-broadcast/releases/download/v0.2.2/broadcast-intro.mp4)
+
+**[Watch with sound](https://github.com/vahiidl/omarchy-nvidia-broadcast/releases/download/v0.2.2/broadcast-intro.mp4)** · [Hear the three-second noise test](https://github.com/vahiidl/omarchy-nvidia-broadcast/releases/download/v0.2.2/noise-removal.mp4) · [See the plugin panel](preview.png)
+
+The demo uses prerecorded footage processed offline. The voiceover is generated. At 9.48 seconds, the music drops out so you can compare the same recording before and after noise removal.
 
 ## Install
 
@@ -14,7 +20,7 @@ You need x86-64 Omarchy, Python 3, Git and an AUR helper. Tested with Omarchy 4.
 omarchy plugin add https://github.com/vahiidl/omarchy-nvidia-broadcast.git --enable
 ```
 
-1. Choose a bar position and click the camera icon. If the daemon is missing, **Setup** opens automatically.
+1. Choose a bar position and click the waveform icon. If the daemon is missing, **Setup** opens automatically.
 2. Choose **Install** next to **Broadcast backend** if missing. The terminal shows the AUR packages and asks before installing. Use matching kernel headers for v4l2loopback. On a new setup, review the virtual camera options and enable the daemon. If you already have a virtual camera, follow [the loopback guide](https://github.com/rsd/omarchy-broadcast/blob/main/docs/setup/loopback.md) to merge options safely.
 3. For RTX effects, install the [Linux NGC CLI](https://org.ngc.nvidia.com/setup/installers/cli) and choose **Install** by the SDK you want. Already set up? Use **Add effects** to extend an existing SDK. The wizard detects your GPU and checks the selected catalog with your existing NGC session.
 4. If the check fails, use **a** to request NVIDIA access, or **c** for first-time CLI setup. Review the recipe, license terms and download sizes, then confirm the local build and module install. Restart active services when convenient. Reopen **Setup** to check for missing effects. Run one wizard at a time. Adding models reuses installed backend modules. If a running service predates the new package, Setup suggests restarting it. **Repair** rebuilds the matching backend module without downloading the SDK again.
@@ -49,7 +55,7 @@ Open **Tools** to run a task locally. Closing the panel keeps it running. Reopen
 | --- | --- | --- |
 | Speakers | Choose the physical output and a filter. Start it, then choose **Broadcast Speakers** in the calling app. For speech only, 48 kHz mono. Switch the app back before stopping. | pipewire-audio and either AFX or ffmpeg with noise-suppression-for-voice for RNNoise |
 | Process a recording | Choose an effect before opening a file. CPU audio and video denoise work without an SDK. AFX offers noise, echo, both together or low-latency Studio Voice. VFX offers blur or an alpha channel. | ffmpeg, zenity for the file picker |
-| Transparent camera | Turn on the existing virtual camera first and close other clients. Start sharing, then select **Broadcast-Alpha** in a PipeWire client that accepts BGRA at 1280×720, 30 fps. **LIVE** stays on the bar during sharing. | VFX, ffmpeg, gstreamer, gst-plugin-pipewire, gst-plugins-base-libs |
+| Transparent camera | Turn on the existing virtual camera first and close other clients. Start sharing, then select **Broadcast-Alpha** in a PipeWire client that accepts BGRA at 1280×720, 30 fps. A highlighted camera indicates sharing. Horizontal bars also show **LIVE**. | VFX, ffmpeg, gstreamer, gst-plugin-pipewire, gst-plugins-base-libs |
 
 The GPU tools need **gcc** and the corresponding local SDK above. The plugin compiles small helpers from source in your private runtime directory. AFX uses the first GPU's architecture. Hardware support and available GPU memory affect which combinations work.
 
@@ -61,9 +67,13 @@ The GPU tools need **gcc** and the corresponding local SDK above. The plugin com
 
 - Update a Git-managed widget with `omarchy plugin update vahid.nvidia-broadcast`. A hand-copied installation needs manual replacement. Keep any backup outside the plugins directory.
 - Opening **Setup** with a running backend checks four public GitHub files over HTTPS. Results stay in memory for 15 minutes. Disable automatic checks in the bar widget settings with `checkUpdates` set to false. **Check now** requests a fresh comparison. No device identifiers, local files or credentials are sent by the version check.
-- **Update** appears only for newer SDK recipes or a higher backend version number. Backend comparisons use the upstream Cargo version and omit Git commits and AUR revisions. SDK checks cover package versions and rebuilds. When a recipe is newer than the bundled one, the wizard verifies the selected version and asks you to review the exact revision before running it. Backend installs preserve the existing `-git` or `-bin` family.
+- **Update** appears only for newer SDK recipes or a higher backend version number. Backend comparisons use the upstream Cargo version and omit Git commits and AUR revisions. SDK checks cover package versions and rebuilds. The wizard builds only the revision pinned in this release. If a newer recipe exists, Setup shows its version and links to the SDK guide. Update the plugin for newer pinned recipes. The wizard leaves newer installed SDKs in place. Backend installs preserve the existing `-git` or `-bin` family.
 - If NVIDIA access is pending, the core supports CPU audio. For open-model backgrounds, install [ONNX Runtime](https://github.com/rsd/omarchy-onnxruntime/blob/main/INSTALL.md) 1.29 or newer and rerun base setup.
 - If the widget fails, use `omarchy plugin disable vahid.nvidia-broadcast`. Your devices remain available through the daemon CLI. Re-enable with `omarchy plugin enable vahid.nvidia-broadcast` or remove with `omarchy plugin remove vahid.nvidia-broadcast`.
 - To retire the backend too, switch apps to physical devices first. Restore default mic routing with `omarchy-broadcast mic restore-default` if you changed it, then use `omarchy-broadcast mic off`. Disable only services you enabled. Follow the [backend](https://github.com/rsd/omarchy-broadcast/blob/main/INSTALL.md) and [SDK removal instructions](https://github.com/rsd/omarchy-nvidia-sdks/blob/main/INSTALL.md). Preserve shared loopback options and any unrelated modules.
+
+## Demo and credits
+
+The [panel preview](preview.png) shows the actual Omarchy widget with simulated device data and an offline blur sample. The demo uses [camera footage](https://www.pexels.com/video/woman-talking-and-looking-at-the-camera-8048241/) and [monitor footage](https://www.pexels.com/video/woman-communicating-through-the-computer-8048441/) by Antoni Shkraba under the [Pexels license](https://www.pexels.com/license/). The original clips are silent. Sound generated the narration, music and transition effects. The person shown has no affiliation with this project. The MIT license covers the plugin code. Third-party footage remains under its own terms.
 
 [Diagnostics, terminal setup and test coverage](AGENTS.md) · [MIT licence](LICENSE)

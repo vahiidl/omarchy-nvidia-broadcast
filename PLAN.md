@@ -1,6 +1,6 @@
 # Compatibility and test coverage
 
-Version 0.2.0 targets Omarchy 4.6.3 and [omarchy-broadcast 0.57.7](https://github.com/rsd/omarchy-broadcast/blob/main/docs/cli-json.md), settings schema 1. The daemon owns the primary camera and microphone. Hardware and installed modules determine which settings appear.
+Version 0.2.2 targets Omarchy 4.6.3 and [omarchy-broadcast 0.57.7](https://github.com/rsd/omarchy-broadcast/blob/main/docs/cli-json.md), settings schema 1. The daemon owns the primary camera and microphone. Hardware and installed modules determine which settings appear.
 
 | Area | Supported in the panel | What to check on your machine |
 | --- | --- | --- |

@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from broadcast import BASE, CLI, REPO, REV, compare, gpus, loopback, packages, read, recipe_version, upstream
+from broadcast import BASE, CLI, REPO, REV, compare, gpus, loopback, packages, read, recipe_version
 
 CAT = "https://catalog.ngc.nvidia.com/orgs/nvidia/"
 LINKS = {
@@ -127,19 +127,9 @@ def selection(key, extras=False):
 def update_source(key, installed, expected):
     if not installed or compare(installed, expected) not in ("update", "rebuild"):
         raise RuntimeError("No matching upgrade. Refresh Setup and check again.")
-    if expected == BASE[key]:
-        return REV
-    return matching_source(key, expected)
-
-
-def matching_source(key, expected):
-    if upstream(key) != expected:
-        raise RuntimeError("Recipe version changed or unavailable. Refresh Setup and check again.")
-    line = read("git", "ls-remote", "https://github.com/" + REPO + ".git", "refs/heads/main", timeout=12)
-    if not line or not re.fullmatch(r"[a-f0-9]{40}\s+refs/heads/main", line):
-        raise RuntimeError("Could not resolve recipe revision.")
-    print("Newer third-party recipe. Check the revision, build scripts and licence before continuing.")
-    return line[:40]
+    if expected != BASE[key]:
+        raise RuntimeError("Update the plugin for this recipe or follow the manual SDK guide.")
+    return REV
 
 
 def sdk(key, pkgs, update=None, extras=False):
@@ -153,12 +143,8 @@ def sdk(key, pkgs, update=None, extras=False):
     if old and not update and not extras:
         if not confirm("Rebuild to add models? No skips straight to the module."):
             return True
-    if old and extras and compare(old, target) == "newer":
-        target = old
-        revision = matching_source(key, target)
-        print("Keeping the newer installed version", old)
     if old and compare(old, target) in ("newer", "unknown"):
-        raise RuntimeError("Cannot safely replace this version. Review the current upstream recipe.")
+        raise RuntimeError("Keeping the installed SDK. Update the plugin or see https://github.com/rsd/omarchy-nvidia-sdks/blob/main/INSTALL.md")
     if extras:
         print("Adding optional effects rebuilds the package. Only the NGC option fetches missing files.")
     arch = architecture()
@@ -187,7 +173,7 @@ def sdk(key, pkgs, update=None, extras=False):
     if read("git", "-C", str(work), "rev-parse", "HEAD") != revision:
         raise RuntimeError("Unexpected recipe revision")
     folder = work / ("maxine-" + key)
-    if (update or revision != REV) and recipe_version((folder / "PKGBUILD").read_text()) != target:
+    if update and recipe_version((folder / "PKGBUILD").read_text()) != target:
         raise RuntimeError("Wrong package version in the checkout. Refresh and retry.")
     print("Review download.sh, configure.sh, PKGBUILD, dependencies and licences in", folder)
     if not confirm("Trust the reviewed recipes and agree to the applicable NVIDIA terms?"):

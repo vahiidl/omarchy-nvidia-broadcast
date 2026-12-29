@@ -164,6 +164,7 @@ def doctor(online=False, cached=None):
         latest = targets.get(key)
         target = latest or baseline
         sdks.append(dict(key=key, installed=installed, target=target, pinned=baseline,
+                         pinnedComparison=compare(installed, baseline),
                          comparison=compare(installed, target), online=bool(latest),
                          restart=key in stale, module=status, reason=module.get("reason", "")[:240],
                          selected=[s["id"] for s in stages if s.get("selected")],
