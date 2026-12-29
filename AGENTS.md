@@ -27,10 +27,11 @@ For a file the user selected, use `python3 -B media.py file --effect cpu --input
 
 DragSlider.qml leaves wheel events to the page and commits on release. Broadcast.qml owns the shell IPC, transient UI, preview lease and argv-only writes. broadcast.py reads the CLI JSON and metadata. setup.py serializes interactive installations with a file lock. media.py owns the private pipeline and temporary outputs. native/ contains the streaming workers built against local SDKs at runtime. Omarchy owns placement and refreshIntervalSec (2–120 seconds). For example set it to 10 from bar settings to refresh less often while open. The daemon persists effects, device and configuration changes. Do not edit its state files. Add labels to i18n/en.json and use plain text for external data.
 
-Run from the root with Arch's vercmp, jq, ImageMagick, Quickshell, Omarchy, Sway, D-Bus and grim installed.
+Run from the root with Arch's vercmp, jq, ImageMagick, qt6-declarative, Quickshell, Omarchy, Sway, D-Bus and grim installed.
 
 ```sh
 omarchy plugin validate .
+bash tests/lint.sh
 python3 -B -m unittest discover -s tests -b
 bash tests/slider.sh
 bash tests/files.sh
@@ -41,4 +42,4 @@ bash tests/render.sh
 THEME=catppuccin-latte bash tests/render.sh /tmp/broadcast-light
 ```
 
-The media tests generate short synthetic clips. The PipeWire test needs the Tools dependencies in README, jq and WirePlumber. It starts an isolated server with dummy playback devices, checks unplug behavior and reads synthetic BGRA frames. The render test uses a disposable home, private headless compositor and session bus, fake devices, rejected writes and a synthetic preview JPEG. It checks the pinned preview across scrolling, tab changes, a delayed stop, restart and close. Inspect the captures for overflow, contrast, raw markup and disabled states. Real NGC authentication, package installation, hardware processing and calls require separate user testing. Keep raw test captures and personal data out of source control. The curated preview.png uses demo footage and simulated device data. Check both orientations of the live indicator with the isolated render test. The idle waveform uses the bar palette. During transparent sharing a camera replaces it and horizontal bars display LIVE.
+The lint test maps Quickshell's qs imports in a temporary directory and rejects warnings in both widget and test QML. The render test overrides and restores text colors and font sizes in its private shell. The media tests generate short synthetic clips. The PipeWire test needs the Tools dependencies in README, jq and WirePlumber. It starts an isolated server with dummy playback devices, checks unplug behavior and reads synthetic BGRA frames. The render test uses a disposable home, private headless compositor and session bus, fake devices, rejected writes and a synthetic preview JPEG. It checks the pinned preview across scrolling, tab changes, a delayed stop, restart and close. Inspect the captures for overflow, contrast, raw markup and disabled states. Real NGC authentication, package installation, hardware processing and calls require separate user testing. Keep raw test captures and personal data out of source control. The curated preview.png uses demo footage and simulated device data. Check both orientations of the live indicator with the isolated render test. The idle waveform uses the bar palette. During transparent sharing a camera replaces it and horizontal bars display LIVE.

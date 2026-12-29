@@ -10,7 +10,7 @@ ShellRoot {
     pluginId: "vahid.nvidia-broadcast"
     moduleName: pluginId
     barSize: 26
-    fontFamily: Commons.Style.font.family
+    fontFamily: Commons.Style.fontFamily
     barForeground: Commons.Color.foreground
     urgent: Commons.Color.urgent
   }
@@ -18,13 +18,41 @@ ShellRoot {
   property int index: 0
   property int seq: 0
   property int session: 0
-  function lookup(parent, name) {
-    if (parent.objectName === name) return parent
+  function lookup(parent, name, key) {
+    if (parent[key || "objectName"] === name) return parent
     for (const child of parent.children) {
-      const match = lookup(child,name)
+      const match = lookup(child, name, key)
       if (match) return match
     }
     return null
+  }
+  function checkTheme(w) {
+    // Change the isolated shell's theme while the panel stays open.
+    const title = lookup(w.panelBody, w.t("title"), "text")
+    const hint = lookup(w.panelBody, w.t("unofficial"), "text")
+    const label = lookup(w.panelBody, "Blur strength", "text")
+    const caption = lookup(w.panelBody, "Video", "text")
+    if (!title || !hint || !label || !caption) {
+      console.error("missing text for theme test")
+      return
+    }
+    const original = title.color
+    const originalSize = title.font.pixelSize
+    Commons.Color.loadUserShell(`
+      [font]
+      title = 19
+      body = 15
+      body-small = 13
+      caption = 11
+      [popups]
+      text = "#a19bed"
+    `)
+    if (!Qt.colorEqual(title.color, "#a19bed") || title.font.pixelSize !== 19 ||
+        hint.font.pixelSize !== 13 || label.font.pixelSize !== 15 || caption.font.pixelSize !== 11)
+      console.error("theme override did not reach panel text")
+    Commons.Color.loadUserShell("")
+    if (!Qt.colorEqual(title.color, original) || title.font.pixelSize !== originalSize)
+      console.error("theme did not restore")
   }
   FloatingWindow {
     implicitWidth: 700
@@ -50,6 +78,7 @@ ShellRoot {
       if (lab.index === 0 && !w.loaded) return
       if (lab.index === 0 && !w.alive) { console.error("No state",w.warning,w.generation,w.loaded); Qt.quit(); return }
       if (lab.index === 0) {
+        lab.checkTheme(w)
         const mode = w.controls.find(s => s.id === "effect.background.mode")
         if (w.backgroundSelection(mode, "/saved.jpg") !== "") console.error("stale replacement")
         w.replaceBackground(mode, "")
@@ -94,8 +123,8 @@ ShellRoot {
         w.page = "tune"
       } else if (lab.index === 7) {
         if (w.lastSequence <= lab.seq || !w.previewing) console.error("preview lost on tuning")
-        const scroll = lookup(w.panelBody, "settingsScroll")
-        const screen = lookup(w.panelBody, "previewSurface")
+        const scroll = lab.lookup(w.panelBody, "settingsScroll")
+        const screen = lab.lookup(w.panelBody, "previewSurface")
         const y = screen.mapToItem(w.panelBody,0,0).y
         scroll.contentY = Math.max(0, scroll.contentHeight - scroll.height)
         if (!scroll.contentY || !screen.visible || screen.height < 50 || y !== screen.mapToItem(w.panelBody,0,0).y ||
@@ -134,11 +163,11 @@ ShellRoot {
         share.command = ["sleep", "8"]
         share.running = true
       } else if (lab.index === 14) {
-        const button = lookup(w, "broadcastButton")
+        const button = lab.lookup(w, "broadcastButton")
         if (!button.active || button.labelText !== "LIVE" || !button.text) console.error("live label")
         testBar.vertical = true
       } else {
-        const button = lookup(w, "broadcastButton")
+        const button = lab.lookup(w, "broadcastButton")
         if (!button.vertical || button.labelText || !button.text || !button.tooltipText.includes("Alpha") ||
             button.implicitWidth > testBar.barSize) console.error("vertical live indicator")
         w.data.find(o => o.objectName === "transparentCamera").running = false

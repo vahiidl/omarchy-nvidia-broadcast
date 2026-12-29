@@ -22,7 +22,11 @@ Panel {
   function options(list) {
     return (list || []).slice(0, 200).map(o => ({value: String(o.value), label: safe(o.label)}))
   }
-  readonly property color ink: Commons.Color.popups.text
+  // Omarchy declares these token groups as QtObject. Their members are
+  // resolved at runtime and stay bound when the theme changes.
+  readonly property var popupColors: Commons.Color.popups
+  readonly property var fonts: Style.font
+  readonly property color ink: popupColors.text
   readonly property color accent: Commons.Color.accent
   readonly property string cli: "omarchy-broadcast"
   readonly property var pages: ["camera", "mic", "tune", "tools", "setup"]
@@ -412,7 +416,7 @@ Panel {
         spacing: Style.space(7)
         RowLayout {
           width: parent.width
-          Copy { Layout.fillWidth: true; text: root.t("title"); font.bold: true; font.pixelSize: Style.font.title }
+          Copy { Layout.fillWidth: true; text: root.t("title"); font.bold: true; font.pixelSize: root.fonts.title }
           Hint { Layout.preferredWidth: implicitWidth; text: root.t("unofficial") }
         }
         Hint { visible: !!root.tasks; text: root.tasks; color: root.accent; opacity: 1 }
@@ -474,7 +478,7 @@ Panel {
               text: root.t(modelData)
               selected: modelData === root.tuning
               horizontalPadding: Style.space(4)
-              fontSize: Style.font.bodySmall
+              fontSize: root.fonts.bodySmall
               onClicked: root.tuning = modelData
             }
           }
@@ -610,11 +614,11 @@ Panel {
     width: parent ? parent.width : 0
     textFormat: Text.PlainText
     color: root.ink
-    font.family: Style.font.family
-    font.pixelSize: Style.font.body
+    font.family: Style.fontFamily
+    font.pixelSize: root.fonts.body
     wrapMode: Text.Wrap
   }
-  component Hint: Copy { font.pixelSize: Style.font.bodySmall; opacity: 0.78 }
+  component Hint: Copy { font.pixelSize: root.fonts.bodySmall; opacity: 0.78 }
   component Action: Button {
     Layout.fillWidth: true
     bordered: true
@@ -649,7 +653,7 @@ Panel {
       text: row.s.group
       color: root.accent
       font.bold: true
-      font.pixelSize: Style.font.caption
+      font.pixelSize: root.fonts.caption
     }
     Loader {
       width: parent.width
