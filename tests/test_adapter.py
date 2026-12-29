@@ -1,12 +1,52 @@
 import os
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 import broadcast as b
 import setup as wizard
+
+
+class CommandOutput(unittest.TestCase):
+    def probe(self, code, **options):
+        return b.read(sys.executable, "-I", "-S", "-c", "import os, time\n" + code, **options)
+
+    def test_shared_byte_budget(self):
+        code = "os.write(1, 'é'.encode()); os.write(2, b'log')"
+        self.assertEqual(self.probe(code, limit=5), "é")
+        self.assertIsNone(self.probe(code, limit=4))
+        self.assertEqual(self.probe("pass", limit=0), "")
+        self.assertIsNone(self.probe("os.write(1, b' ')", limit=0))
+
+    def test_drain_both_pipes(self):
+        code = "os.write(2, b'x' * 262144); os.write(1, b'a' * 262144)"
+        self.assertEqual(self.probe(code, limit=524288), "a" * 262144)
+
+    def test_overflow_stops_writer_before_timeout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for fd in (1, 2):
+                with self.subTest(fd=fd):
+                    # The first chunk looks complete. Never accept it as a result.
+                    marker = Path(tmp) / str(fd)
+                    code = (f"with open({str(marker)!r}, 'w') as f: f.write(str(os.getpid()))\n"
+                            f"os.write(1, b'[]'); os.write({fd}, b'!'); time.sleep(8)")
+                    start = time.monotonic()
+                    self.assertIsNone(self.probe(code, timeout=4, limit=2))
+                    self.assertLess(time.monotonic() - start, 2)
+                    with self.assertRaises(ProcessLookupError):
+                        os.kill(int(marker.read_text()), 0)
+
+    def test_discard_incomplete_results(self):
+        for tail in ("raise SystemExit(1)", "os.write(1, bytes([255]))",
+                     "time.sleep(5)", "os.close(1); os.close(2); time.sleep(5)"):
+            with self.subTest(tail=tail):
+                start = time.monotonic()
+                self.assertIsNone(self.probe("os.write(1, b'[]'); " + tail, timeout=0.25))
+                self.assertLess(time.monotonic() - start, 2)
 
 
 class Adapter(unittest.TestCase):

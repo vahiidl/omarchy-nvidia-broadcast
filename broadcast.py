@@ -2,10 +2,14 @@
 from concurrent.futures import ThreadPoolExecutor
 import csv
 import json
+import os
 import re
+import selectors
 import shutil
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 CLI = "omarchy-broadcast"
@@ -16,14 +20,51 @@ ARCHS = {"7.5", "8.0", "8.6", "8.9", "9.0", "10.0", "12.0"}
 CONFIG = {"effect.privacy", "effect.privacy_mode", "effect.fallback_image", "output.mode", "output.aspect", "output.placeholder"}
 
 
+def _collect(process, deadline, remaining):
+    """Drain both pipes under one byte budget. Retain only complete stdout."""
+    output = bytearray()
+    with selectors.DefaultSelector() as streams:
+        for pipe in (process.stdout, process.stderr):
+            streams.register(pipe, selectors.EVENT_READ)
+        while streams.get_map():
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return None
+            for key, _ in streams.select(left):
+                # One extra byte distinguishes an exact fit from overflow.
+                chunk = os.read(key.fd, min(65536, remaining + 1))
+                if not chunk:
+                    streams.unregister(key.fd)
+                    continue
+                if len(chunk) > remaining:
+                    return None
+                remaining -= len(chunk)
+                if key.fileobj is process.stdout:
+                    output.extend(chunk)
+    left = deadline - time.monotonic()
+    if left <= 0 or process.wait(timeout=left) != 0:
+        return None
+    return output.decode().strip()
+
+
 def read(*cmd, timeout=4, limit=2**20):
+    if limit < 0 or timeout <= 0:
+        return None
+    deadline = time.monotonic() + timeout
     try:
-        p = subprocess.run(cmd, capture_output=True, timeout=timeout, check=True)
-        if len(p.stdout) <= limit:
-            return p.stdout.decode().strip()
+        with subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, bufsize=0, start_new_session=True) as process:
+            try:
+                return _collect(process, deadline, limit)
+            finally:
+                # Stop the probe and any helpers holding its pipes before Popen waits.
+                if process.returncode is None:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
     except (OSError, UnicodeError, subprocess.SubprocessError):
-        pass
-    return None
+        return None
 
 
 def records(*args):
