@@ -1,6 +1,6 @@
 # NVIDIA Broadcast (Unofficial) for Omarchy
 
-**0.2.0** · [Setup help](AGENTS.md) · [Compatibility](PLAN.md)
+**0.2.1** · [Setup help](AGENTS.md) · [Compatibility](PLAN.md)
 
 Use your camera and microphone with [omarchy-broadcast](https://github.com/rsd/omarchy-broadcast) from the Omarchy bar. Preview your video, replace a background, clean up your mic or add eye contact. Setup checks which effects your machine can run and helps you get the missing pieces.
 
@@ -18,7 +18,7 @@ omarchy plugin add https://github.com/vahiidl/omarchy-nvidia-broadcast.git --ena
 2. Choose **Install** next to **Broadcast backend** if missing. The terminal shows the AUR packages and asks before installing. Use matching kernel headers for v4l2loopback. On a new setup, review the virtual camera options and enable the daemon. If you already have a virtual camera, follow [the loopback guide](https://github.com/rsd/omarchy-broadcast/blob/main/docs/setup/loopback.md) to merge options safely.
 3. For RTX effects, install the [Linux NGC CLI](https://org.ngc.nvidia.com/setup/installers/cli) and choose **Install** by the SDK you want. Already set up? Use **Add effects** to extend an existing SDK. The wizard detects your GPU and checks the selected catalog with your existing NGC session.
 4. If the check fails, use **a** to request NVIDIA access, or **c** for first-time CLI setup. Review the recipe, license terms and download sizes, then confirm the local build and module install. Restart active services when convenient. Reopen **Setup** to check for missing effects. Run one wizard at a time. Adding models reuses installed backend modules. If a running service predates the new package, Setup suggests restarting it. **Repair** rebuilds the matching backend module without downloading the SDK again.
-5. Turn on the devices you want. Choose **Omarchy Broadcast** and **Omarchy Broadcast Mic** in your meeting or recording app. A preview uses the camera until stopped, the tab changes or the panel closes.
+5. Turn on the devices you want. Choose **Omarchy Broadcast** and **Omarchy Broadcast Mic** in your meeting or recording app. Start preview in Camera or Tuning. It stays above the controls while you scroll or switch tabs. Stop preview, close the panel or change camera to release it.
 
 | Choose | Standard effects | Optional features |
 | --- | --- | --- |

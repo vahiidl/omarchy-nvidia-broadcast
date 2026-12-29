@@ -2,6 +2,7 @@
 import json
 import os
 import sys
+import signal
 import time
 from pathlib import Path
 
@@ -47,9 +48,15 @@ elif name != "omarchy-broadcast":
     sys.exit(1)
 elif args[0] == "preview":
     (home / "preview").write_text(str(os.getpid()))
+    def delayed_stop(*_):
+        time.sleep(0.25)
+        sys.exit(0)
+    signal.signal(signal.SIGTERM, delayed_stop)
+    seq = 0
     while True:
-        send("frame", seq=1, path=os.environ["XDG_RUNTIME_DIR"] + "/omarchy-broadcast/preview.jpg")
-        time.sleep(1)
+        seq += 1
+        send("frame", seq=seq, path=os.environ["XDG_RUNTIME_DIR"] + "/omarchy-broadcast/preview.jpg")
+        time.sleep(0.1)
 elif not args[-1:] == ["--json"]:
     (home / "mutation").write_text(json.dumps(args))
     print("Rejected <img src='bad'>", file=sys.stderr)

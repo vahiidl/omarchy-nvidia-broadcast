@@ -14,6 +14,7 @@
   "power": "Virtual camera",
   "source": "Input camera",
   "preview": "Start live preview",
+  "stopping": "Stopping preview…",
   "stop": "Stop preview",
   "waiting": "Waiting for video…",
   "previewError": "Preview stopped. Check the camera and daemon.",

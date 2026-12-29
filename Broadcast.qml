@@ -31,6 +31,11 @@ Panel {
   property string fault: ""
   property bool dragging: false
   property bool previewing: false
+  property bool previewBusy: false
+  property int previewSession: 0
+  property double lastSequence: -1
+  readonly property bool canPreview: opened && ready && !previewBusy && !!snap.enabled &&
+      !snap.error && !!snap.active_camera && snap.interface_revision >= 5
   property string frame: ""
   property int generation: 0
   property bool pending: false
@@ -114,7 +119,7 @@ Panel {
     write(args)
   }
   property bool refreshModules: false
-  readonly property bool canRestart: ready && alive && !alpha.running && !previewing && !snap.consumers && !mic.consumers
+  readonly property bool canRestart: ready && alive && !alpha.running && !previewBusy && !snap.consumers && !mic.consumers
   function restart() {
     if (!canRestart) return false
     refreshModules = true
@@ -129,7 +134,31 @@ Panel {
       terminal(["python3", "-B", local("setup.py"), key].concat(args || []))
   }
   function link(url) { Quickshell.execDetached(["xdg-open", url]) }
-  function stop() { previewing = false; frame = "" }
+  function startPreview() {
+    if (!canPreview) return
+    if (fault === t("previewError")) fault = ""
+    previewCamera = snap.active_camera
+    previewSession++
+    lastSequence = -1
+    previewBusy = true
+    previewing = true
+    watchdog.restart()
+    preview.running = true
+  }
+  function stop() {
+    previewing = false
+    watchdog.stop()
+    frame = ""
+    if (previewBusy) {
+      releaseGuard.restart()
+      if (preview.running) preview.running = false
+    }
+  }
+  function failPreview() {
+    if (!previewing) return
+    stop()
+    fault = t("previewError")
+  }
   function sdkLink(key) {
     link("https://catalog.ngc.nvidia.com/orgs/nvidia/" + ({
       vfx:"maxine/resources/vfx_sdk_core", ar:"maxine/resources/ar_sdk_core",
@@ -147,13 +176,12 @@ Panel {
     if (page === "tools") devices.running = true
   }
   onPageChanged: {
-    stop()
     dragging = false
     if (opened && page === "tools") devices.running = true
     if (opened && page === "setup") diagnose(false)
   }
-  onSnapChanged: if (!snap.enabled || snap.error || !snap.active_camera || snap.active_camera !== previewCamera) stop()
-  onPreviewingChanged: if (previewing) previewCamera = snap.active_camera
+  onSnapChanged: if (previewing && (!snap.enabled || snap.error || !snap.active_camera ||
+                              snap.active_camera !== previewCamera)) stop()
 
   Process {
     id: reader
@@ -209,31 +237,43 @@ Panel {
   Process {
     id: preview
     command: [root.cli, "preview", "--json"]
-    running: root.previewing && root.opened && root.page === "camera" && !!root.snap.enabled
     stdout: SplitParser {
       onRead: function(line) {
-        if (!root.previewing) return
+        if (!root.previewing || !root.opened) return
         var event
         try { event = JSON.parse(line) } catch (e) { return }
+        if (!event || event.v !== 1) return
         if (event.type === "error" || event.active === false) {
-          root.fault = root.t("previewError")
-          root.stop()
+          root.failPreview()
+          return
         }
-        var expected = Quickshell.env("XDG_RUNTIME_DIR") + "/omarchy-broadcast/preview.jpg"
-        if (event.type === "frame" && event.path === expected && Number.isSafeInteger(event.seq))
-          root.frame = "file://" + expected + "?seq=" + event.seq
+        const expected = Quickshell.env("XDG_RUNTIME_DIR") + "/omarchy-broadcast/preview.jpg"
+        if (event.type !== "frame" || event.path !== expected ||
+            !Number.isSafeInteger(event.seq) || event.seq <= root.lastSequence) return
+        root.lastSequence = event.seq
+        root.frame = "file://" + expected + "?session=" + root.previewSession + "&seq=" + event.seq
       }
     }
     onExited: {
-      if (root.previewing) root.fault = root.t("previewError")
-      root.stop()
+      if (root.previewing) root.failPreview()
+      releaseGuard.stop()
+      root.previewBusy = false
     }
   }
 
   Timer {
-    running: root.previewing && !root.frame
+    id: releaseGuard
+    interval: 1800
+    onTriggered: {
+      if (!root.previewBusy || root.previewing) return
+      if (preview.processId > 0) preview.signal(9)
+      else root.previewBusy = false
+    }
+  }
+  Timer {
+    id: watchdog
     interval: 12000
-    onTriggered: { root.stop(); root.fault = root.t("previewError") }
+    onTriggered: root.failPreview()
   }
 
   property var outputs: []
@@ -297,7 +337,7 @@ Panel {
     function close(): void { root.close() }
     function toggle(): void { root.toggle() }
     function restart(): string { return root.restart() ? "requested" : "busy" }
-    function status(): string { return "0.2.0 " + root.summary + (root.tasks ? " · " + root.tasks : "") + (root.warning ? " · check panel" : "") }
+    function status(): string { return "0.2.1 " + root.summary + (root.tasks ? " · " + root.tasks : "") + (root.warning ? " · check panel" : "") }
   }
 
   BarIconButton {
@@ -311,6 +351,7 @@ Panel {
     onPressed: root.toggle()
   }
 
+  readonly property var panelBody: panel.loadedContent
   KeyboardPanel {
     id: panel
     anchorItem: button
@@ -362,6 +403,36 @@ Panel {
           }
         }
         PanelSeparator { foreground: root.ink }
+        Action {
+          objectName: "previewButton"
+          width: parent.width
+          visible: root.previewBusy || (root.alive && ["camera","tune"].includes(root.page))
+          enabled: root.previewing || root.canPreview
+          selected: root.previewing
+          text: root.t(root.previewing ? "stop" : root.previewBusy ? "stopping" : "preview")
+          onClicked: root.previewing ? root.stop() : root.startPreview()
+        }
+        Rectangle {
+          objectName: "previewSurface"
+          width: parent.width
+          height: Math.max(0, Math.min(width * 9/16, body.height * 0.32, body.height - Style.space(315)))
+          visible: root.previewing
+          color: "#101014"
+          Image {
+            anchors.fill: parent
+            source: root.frame
+            cache: false
+            fillMode: Image.PreserveAspectFit
+            // A frame can disappear between notification and decode. The
+            // next frame retries, and a frozen or missing feed times out.
+            function confirmFrame() {
+              if (status === Image.Ready && root.previewing && root.frame) watchdog.restart()
+            }
+            onSourceChanged: Qt.callLater(confirmFrame)
+            onStatusChanged: confirmFrame()
+          }
+          Hint { anchors.centerIn: parent; width: implicitWidth; color: "white"; text: root.t("waiting"); visible: !root.frame }
+        }
         RowLayout {
           visible: root.page === "tune"
           width: parent.width
@@ -392,6 +463,8 @@ Panel {
       }
       Flickable {
         id: scroll
+        objectName: "settingsScroll"
+        onHeightChanged: if (height > 0 && contentY > 0) returnToBounds()
         anchors { top: top.bottom; topMargin: Style.space(10); left: parent.left; right: parent.right; bottom: parent.bottom }
         contentWidth: width
         contentHeight: column.implicitHeight
@@ -428,30 +501,12 @@ Panel {
               current: root.snap.active_camera || ""
               options: (root.snap.cameras || []).map(c => ({value:c.id,label:root.safe(c.name)}))
               enabled: root.ready
-              onChanged: value => root.write([root.cli,"camera","--",value])
-            }
-            Action {
-              width: parent.width
-              enabled: root.previewing || (root.ready && !!root.snap.enabled && !!root.snap.active_camera && root.snap.interface_revision >= 5)
-              selected: root.previewing
-              text: root.t(root.previewing ? "stop" : "preview")
-              onClicked: {
-                if (root.previewing) root.stop()
-                else { root.fault = ""; root.previewing = true }
+              onChanged: value => {
+                if (value !== root.snap.active_camera) {
+                  root.stop()
+                  root.write([root.cli,"camera","--",value])
+                }
               }
-            }
-            Image {
-              onStatusChanged: if (status === Image.Error && root.previewing) {
-                root.stop()
-                root.fault = root.t("previewError")
-              }
-              width: parent.width
-              height: width * 9 / 16
-              visible: root.previewing
-              source: root.frame
-              cache: false
-              fillMode: Image.PreserveAspectFit
-              Hint { anchors.centerIn: parent; width: implicitWidth; text: root.t("waiting"); visible: !root.frame }
             }
             Hint {
               visible: !root.controls.some(s => s.id === "effect.privacy" && s.value)

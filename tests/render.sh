@@ -25,7 +25,7 @@ echo 'output * mode 1000x850' > "$HOME/sway.conf"
 env -i LANG=C.UTF-8 HOME="$HOME" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" PATH="$PATH" OMARCHY_PATH="$OMARCHY_PATH" \
   WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
   QT_QUICK_BACKEND=software QT_QPA_PLATFORM=wayland DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent \
-  SOURCE="$project" OUT="$(realpath "$out")" dbus-run-session -- bash -eu <<'LAB'
+  HOLD_PREVIEW="${HOLD_PREVIEW:-0}" SOURCE="$project" OUT="$(realpath "$out")" dbus-run-session -- bash -eu <<'LAB'
 sway -c "$HOME/sway.conf" >"$HOME/sway.log" 2>&1 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
@@ -52,7 +52,7 @@ STUB
 chmod +x "$HOME/bin/hyprctl"
 mkdir "$HOME/tmp"
 TMPDIR="$HOME/tmp" omarchy-agent-look-plugin "$SOURCE" --out "$OUT/bar.png"
-timeout 20 qs -p "$HOME/shell" --no-color >"$OUT/render.log" 2>&1 || { tail -40 "$OUT/render.log"; exit 1; }
+timeout 45 qs -p "$HOME/shell" --no-color >"$OUT/render.log" 2>&1 || { tail -40 "$OUT/render.log"; exit 1; }
 grep -E 'ERROR|WARN.*(Broadcast.qml|shell.qml)|TEST' "$OUT/render.log" || true
 grep -q 'TEST OK' "$OUT/render.log"
 test -s "$HOME/pw-record"

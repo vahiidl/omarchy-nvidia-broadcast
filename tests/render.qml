@@ -6,6 +6,16 @@ ShellRoot {
   id: lab
   property var widget
   property int index: 0
+  property int seq: 0
+  property int session: 0
+  function lookup(parent, name) {
+    if (parent.objectName === name) return parent
+    for (const child of parent.children) {
+      const match = lookup(child,name)
+      if (match) return match
+    }
+    return null
+  }
   FloatingWindow {
     implicitWidth: 700
     implicitHeight: 40
@@ -13,6 +23,7 @@ ShellRoot {
     Item { id: host; width: 40; height: 32; anchors.centerIn: parent }
   }
   Timer {
+    id: steps
     running: true
     repeat: true
     interval: 1150
@@ -57,15 +68,45 @@ ShellRoot {
       } else if (lab.index === 5) {
         if (w.tasks) console.error("speaker stop")
         w.page = "camera"
-        w.previewing = true
+        w.startPreview()
         w.change(w.dataView.controls[0], -15)
       } else if (lab.index === 6) {
         if (!w.frame) console.error("preview frame")
         if (!w.fault.includes("Rejected") || !w.previewing) console.error("write or preview")
         Quickshell.execDetached(["grim",Quickshell.env("OUT") + "/preview.png"])
+        lab.seq = w.lastSequence
+        lab.session = w.previewSession
+        w.page = "tune"
+      } else if (lab.index === 7) {
+        if (w.lastSequence <= lab.seq || !w.previewing) console.error("preview lost on tuning")
+        const scroll = lookup(w.panelBody, "settingsScroll")
+        const screen = lookup(w.panelBody, "previewSurface")
+        const y = screen.mapToItem(w.panelBody,0,0).y
+        scroll.contentY = Math.max(0, scroll.contentHeight - scroll.height)
+        if (!scroll.contentY || !screen.visible || screen.height < 50 || y !== screen.mapToItem(w.panelBody,0,0).y ||
+            y + screen.height > scroll.y) console.error("pinned preview")
+        captureTune.restart()
+        // Run longer than the watchdog with successive valid frames.
+        if (Quickshell.env("HOLD_PREVIEW") === "1") {
+          running = false
+          longRun.restart()
+        }
+      } else if (lab.index === 8) {
+        w.page = "mic"
+      } else if (lab.index === 9) {
+        if (!w.previewing || !w.frame || w.previewSession !== lab.session) console.error("preview lost on mic")
+        w.page = "camera"
+        w.stop()
+        w.startPreview()
+        if (w.frame || w.previewing || !w.previewBusy) console.error("restarted before release")
+      } else if (lab.index === 10) {
+        if (w.previewBusy) console.error("lease never released")
+        w.startPreview()
+      } else if (lab.index === 11) {
+        if (!w.previewing || !w.frame || w.previewSession !== lab.session + 1) console.error("restart")
         closePreview.restart()
         Quickshell.execDetached(["touch",Quickshell.env("HOME") + "/offline"])
-      } else if (lab.index === 7) {
+      } else if (lab.index === 12) {
         Quickshell.execDetached(["bash","-c","if ! kill -0 $(cat ~/preview) 2>/dev/null; then touch ~/released; fi"])
         if (w.previewing || w.frame) console.error("preview still open")
         w.open()
@@ -77,6 +118,15 @@ ShellRoot {
       lab.index++
     }
   }
+  Timer {
+    id: longRun
+    interval: 13000
+    onTriggered: {
+      if (!lab.widget.previewing || lab.widget.lastSequence <= lab.seq) console.error("preview timed out")
+      steps.start()
+    }
+  }
+  Timer { id: captureTune; interval: 240; onTriggered: Quickshell.execDetached(["grim",Quickshell.env("OUT") + "/tune-preview.png"]) }
   Timer { id: closePreview; interval: 300; onTriggered: lab.widget.close() }
   Timer { id: later; interval: 180; onTriggered: if (lab.index < lab.widget.pages.length) lab.widget.page = lab.widget.pages[lab.index] }
 }
