@@ -11,7 +11,7 @@ mkdir -p "$HOME"/{run,bin,shell}
 cp tests/fake.py "$HOME/bin/fake"
 chmod +x "$HOME/bin/fake"
 touch "$HOME/online"
-for c in curl systemctl omarchy omarchy-broadcast hyprctl nvidia-smi pacman yay sudo xdg-open; do ln -s fake "$HOME/bin/$c"; done
+for c in pw-dump pw-play pw-record ffmpeg curl systemctl omarchy omarchy-broadcast hyprctl nvidia-smi pacman yay sudo xdg-open; do ln -s fake "$HOME/bin/$c"; done
 export PATH="$HOME/bin:/usr/share/omarchy/bin:/usr/bin"
 mkdir -p "$HOME/.local/state/omarchy/current"
 ln -s "/usr/share/omarchy/themes/${THEME:-catppuccin}" "$HOME/.local/state/omarchy/current/theme"
@@ -55,6 +55,8 @@ TMPDIR="$HOME/tmp" omarchy-agent-look-plugin "$SOURCE" --out "$OUT/bar.png"
 timeout 20 qs -p "$HOME/shell" --no-color >"$OUT/render.log" 2>&1 || { tail -40 "$OUT/render.log"; exit 1; }
 grep -E 'ERROR|WARN.*(Broadcast.qml|shell.qml)|TEST' "$OUT/render.log" || true
 grep -q 'TEST OK' "$OUT/render.log"
+test -s "$HOME/pw-record"
+if kill -0 "$(cat "$HOME/pw-record")" 2>/dev/null; then exit 1; fi
 test -s "$HOME/preview"
 test -f "$HOME/released"
 if kill -0 "$(cat "$HOME/preview")" 2>/dev/null; then exit 1; fi

@@ -94,6 +94,38 @@ class Adapter(unittest.TestCase):
                 "omarchy-broadcast-maxine-vfx-git", "omarchy-broadcast-maxine-ar-git"))
             self.assertIn("try-restart", offer.call_args_list[-1].args)
 
+    def test_pending_restart(self):
+        for key in ("afx", "vfx"):
+            path = self.home / f"maxine-{key}-sdk-local-1-2/desc"
+            path.parent.mkdir()
+            path.touch()
+            os.utime(path, (100, 100))
+        times = ("Id=omarchy-broadcastd.service\nActiveEnterTimestamp=@99\n\n"
+                 "Id=omarchy-broadcast-audiod.service\nActiveEnterTimestamp=@50")
+        with patch.object(b, "read", return_value=times), patch.object(b, "Path", return_value=self.home):
+            self.assertEqual(b.pending_restart(), {"afx"})
+
+    def test_repair_module(self):
+        packages = {"omarchy-broadcast-git":"1", "omarchy-broadcast-maxine-vfx-git":"1",
+                    "maxine-vfx-sdk-local":"1"}
+        with patch("sys.argv", ["setup.py", "vfx", "--repair-module"]), patch.object(
+                wizard, "packages", return_value=packages), patch.object(wizard, "sdk") as sdk, patch.object(
+                wizard, "offer", return_value=False) as offer:
+            wizard.main()
+            sdk.assert_not_called()
+            self.assertIn("omarchy-broadcast-maxine-vfx-git", offer.call_args_list[0].args)
+
+    def test_existing_module(self):
+        with patch.object(wizard, "offer", return_value=False) as offer:
+            wizard.backend("afx", {"omarchy-broadcast-git":"1", "omarchy-broadcast-maxine-afx-git":"1"})
+            self.assertEqual(offer.call_count, 1)
+            self.assertIn("try-restart", offer.call_args.args)
+
+    def test_busy_wizard(self):
+        with patch("sys.argv", ["setup.py", "vfx"]), patch.object(wizard, "install", side_effect=lambda args: wizard.main()):
+            with self.assertRaisesRegex(RuntimeError, "Another Broadcast setup"):
+                wizard.main()
+
     def test_conflict(self):
         with patch.object(wizard, "loopback", return_value=""), patch.object(wizard, "read",
                 return_value="options v4l2loopback devices=2"), patch.object(wizard, "run") as run:

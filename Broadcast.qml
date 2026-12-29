@@ -24,7 +24,7 @@ Panel {
   readonly property color ink: Commons.Color.popups.text
   readonly property color accent: Commons.Color.accent
   readonly property string cli: "omarchy-broadcast"
-  readonly property var pages: ["camera", "mic", "tune", "setup"]
+  readonly property var pages: ["camera", "mic", "tune", "tools", "setup"]
   property string page: "camera"
   property var dataView: ({})
   property var report: ({})
@@ -113,7 +113,11 @@ Panel {
     args.push("--", s.id, String(value))
     write(args)
   }
+  property bool refreshModules: false
+  readonly property bool canRestart: ready && alive && !alpha.running && !previewing && !snap.consumers && !mic.consumers
   function restart() {
+    if (!canRestart) return false
+    refreshModules = true
     return write(["systemctl", "--user", "try-restart", "omarchy-broadcastd", "omarchy-broadcast-mic", "omarchy-broadcast-audiod"])
   }
   function terminal(args) {
@@ -140,10 +144,12 @@ Panel {
     generation++
     refresh()
     if (page === "setup") diagnose(false)
+    if (page === "tools") devices.running = true
   }
   onPageChanged: {
     stop()
     dragging = false
+    if (opened && page === "tools") devices.running = true
     if (opened && page === "setup") diagnose(false)
   }
   onSnapChanged: if (!snap.enabled || snap.error || !snap.active_camera || snap.active_camera !== previewCamera) stop()
@@ -164,7 +170,11 @@ Panel {
       if (!root.tuningTabs.includes(root.tuning)) root.tuning = root.tuningTabs[0] || "picture"
       root.loaded = true
       root.pending = false
-      if (!next.snapshot && root.page !== "setup") root.page = "setup"
+      if (root.refreshModules && next.snapshot && !doctor.running) {
+        root.refreshModules = false
+        if (root.opened && root.page === "setup") root.diagnose(false)
+      }
+      if (!next.snapshot && !["setup","tools"].includes(root.page)) root.page = "setup"
       else if (root.opened && root.page === "setup" && !root.report.sdks && !doctor.running) root.diagnose(false)
     }
   }
@@ -183,6 +193,7 @@ Panel {
     id: writer
     stderr: StdioCollector { id: problem; waitForEnd: true }
     onExited: function(code) {
+      if (code) root.refreshModules = false
       if (code) root.fault = String(problem.text).trim().slice(-240) || root.t("error")
       settle.restart()
     }
@@ -225,13 +236,68 @@ Panel {
     onTriggered: { root.stop(); root.fault = root.t("previewError") }
   }
 
+  property var outputs: []
+  property string destination: ""
+  property string playbackEffect: "denoiser"
+  property string fileEffect: "cpu"
+  readonly property var voiceOptions: ["denoiser","dereverb","dereverb_denoiser"]
+  readonly property string tasks: [alpha.running ? t("alphaLive") : "", speakers.running ? t("speakers") : "", recording.running ? t("exporting") : ""].filter(Boolean).join("  ·  ")
+  function effects(keys) { return keys.map(k => ({value:k,label:t("media." + k)})) }
+
+  Process {
+    id: devices
+    command: ["python3","-B",root.local("media.py"),"devices"]
+    stdout: StdioCollector { id: destinations; waitForEnd: true }
+    onExited: function(code) {
+      var rows = []
+      try { if (!code) rows = root.options(JSON.parse(destinations.text)) } catch (e) {}
+      root.outputs = rows
+      if (!speakers.running && !rows.some(o => o.value === root.destination))
+        root.destination = rows.length ? rows[0].value : ""
+    }
+  }
+
+  component MediaJob: Process {
+    id: job
+    property string message: ""
+    property string detail: ""
+    property bool cancelled: false
+    property bool failed: false
+    function launch(args) {
+      if (running) return
+      message = detail = ""
+      failed = cancelled = false
+      command = ["python3","-B",root.local("media.py")].concat(args)
+      running = true
+    }
+    function cancel() {
+      cancelled = true
+      running = false
+    }
+    stdout: SplitParser { onRead: line => job.message = root.safe(line) }
+    stderr: SplitParser { onRead: line => { if (line.trim()) job.detail = root.safe(line) } }
+    onExited: function(code) {
+      failed = !cancelled && code !== 0
+      if (failed) message = detail || root.t("error")
+      else if (cancelled) message = ""
+    }
+  }
+  function toggleSpeakers() {
+    if (speakers.running) speakers.cancel()
+    else if (destination) speakers.launch(["speakers","--target",destination,"--effect",playbackEffect])
+  }
+
+  MediaJob { id: speakers }
+  MediaJob { id: recording }
+  MediaJob { id: alpha }
+
   ShellIpc {
     target: root.ipcTarget
     function open(): void { root.open() }
     function close(): void { root.close() }
     function toggle(): void { root.toggle() }
     function restart(): string { return root.restart() ? "requested" : "busy" }
-    function status(): string { return "0.1.0 " + root.summary + (root.warning ? " · check panel" : "") }
+    function status(): string { return "0.2.0 " + root.summary + (root.tasks ? " · " + root.tasks : "") + (root.warning ? " · check panel" : "") }
   }
 
   BarIconButton {
@@ -239,8 +305,9 @@ Panel {
     anchors.fill: parent
     bar: root.bar
     text: "󰄀"
-    tooltipText: root.t("title")
-    active: root.warning !== ""
+    labelText: alpha.running ? root.t("live") : ""
+    tooltipText: root.tasks || root.t("title")
+    active: !!root.tasks || root.warning !== ""
     onPressed: root.toggle()
   }
 
@@ -260,7 +327,7 @@ Panel {
       onCloseRequested: root.close()
       onTabRequested: direction => root.switchPanel(direction)
       onMoveRequested: function(dx,dy) {
-        if (dx) root.page = root.pages[(root.pages.indexOf(root.page) + dx + 4) % 4]
+        if (dx) root.page = root.pages[(root.pages.indexOf(root.page) + dx + root.pages.length) % root.pages.length]
         if (dy) scroll.contentY = Math.max(0,Math.min(scroll.contentHeight-scroll.height,scroll.contentY + dy*Style.space(55)))
       }
       Connections {
@@ -277,6 +344,7 @@ Panel {
           Copy { Layout.fillWidth: true; text: root.t("title"); font.bold: true; font.pixelSize: Style.font.title }
           Hint { width: implicitWidth; text: root.t("unofficial") }
         }
+        Hint { visible: !!root.tasks; text: root.tasks; color: root.accent; opacity: 1 }
         Hint { text: root.loaded ? root.summary : root.t("loading") }
         RowLayout {
           width: parent.width
@@ -336,7 +404,7 @@ Panel {
           Hint { visible: !!text; text: root.warning; color: Commons.Color.urgent; opacity: 1 }
           Action {
             width: parent.width
-            visible: root.page !== "setup" && !root.alive
+            visible: !["setup","tools"].includes(root.page) && !root.alive
             text: root.t("repair")
             onClicked: root.page = "setup"
           }
@@ -408,7 +476,7 @@ Panel {
               text: root.t("micStatus").arg(root.mic.provider || root.t("raw")).arg(Math.round(root.mic.latency_ms || 0)).arg(root.mic.consumers || 0)
             }
           }
-          Hint { visible: root.alive && root.page !== "setup" && !root.items.length && !root.addOns.length; text: root.t("effects") }
+          Hint { visible: root.alive && !["setup","tools"].includes(root.page) && !root.items.length && !root.addOns.length; text: root.t("effects") }
           Repeater {
             model: root.items
             Control { width: column.width }
@@ -432,16 +500,20 @@ Panel {
                 Copy { Layout.fillWidth: true; text: root.t(modelData.key); font.bold: true }
                 Hint {
                   Layout.fillWidth: true
-                  text: modelData.key === "ar" ? root.t("arHint") : modelData.names.join(", ")
+                  text: modelData.restart ? root.t("restartHint") : modelData.key === "ar" ? root.t("arHint") : modelData.names.join(", ")
                 }
               }
               Action {
                 Layout.fillWidth: false
-                text: root.t("install")
-                onClicked: root.setup(modelData.key, modelData.extra ? ["--extras"] : [])
+                text: root.t(modelData.restart ? "setup" : "install")
+                onClicked: {
+                  if (modelData.restart) root.page = "setup"
+                  else root.setup(modelData.key, modelData.extra ? ["--extras"] : [])
+                }
               }
             }
           }
+          ToolsPage { visible: root.page === "tools"; width: parent.width }
           SetupPage { visible: root.page === "setup"; width: parent.width }
         }
       }
@@ -574,6 +646,87 @@ Panel {
     }
   }
 
+  component JobResult: Column {
+    required property var job
+    visible: !!job.message
+    width: parent.width
+    spacing: Style.space(4)
+    Hint { text: parent.job.message; color: parent.job.failed ? Commons.Color.urgent : root.ink; opacity: 1 }
+    Action {
+      visible: parent.job.failed && /Setup|SDK/.test(parent.job.message)
+      width: parent.width
+      text: root.t("repair")
+      onClicked: root.page = "setup"
+    }
+  }
+
+  component ToolsPage: Column {
+    spacing: Style.space(8)
+    Copy { text: root.t("speakers"); color: root.accent; font.bold: true }
+    Hint { text: root.t("speakerHint") }
+    RowLayout {
+      width: parent.width
+      Picker {
+        Layout.fillWidth: true
+        Layout.preferredWidth: 1
+        enabled: !speakers.running && root.outputs.length > 0
+        current: root.destination || root.t("noOutput")
+        options: root.outputs
+        onChanged: value => root.destination = value
+      }
+      Action {
+        Layout.fillWidth: false
+        enabled: !speakers.running && !devices.running
+        text: root.t("rescan")
+        onClicked: devices.running = true
+      }
+    }
+    Picker {
+      enabled: !speakers.running
+      current: root.playbackEffect
+      options: root.effects(root.voiceOptions.concat(["rnnoise"]))
+      onChanged: value => root.playbackEffect = value
+    }
+    Action {
+      width: parent.width
+      enabled: speakers.running || !!root.destination
+      text: root.t(speakers.running ? "stopSpeakers" : "startSpeakers")
+      onClicked: root.toggleSpeakers()
+    }
+    JobResult { job: speakers }
+    PanelSeparator { foreground: root.ink }
+    Copy { text: root.t("recordings"); color: root.accent; font.bold: true }
+    Hint { text: root.t("fileHint") }
+    Picker {
+      enabled: !recording.running
+      current: root.fileEffect
+      options: root.effects(["cpu","video","alpha","blur"].concat(root.voiceOptions,["studio_voice_low_latency"]))
+      onChanged: value => root.fileEffect = value
+    }
+    Action {
+      width: parent.width
+      text: root.t(recording.running ? "cancelFile" : "chooseFile")
+      onClicked: {
+        if (recording.running) recording.cancel()
+        else { recording.launch(["file","--effect",root.fileEffect]); root.close() }
+      }
+    }
+    JobResult { job: recording }
+    PanelSeparator { foreground: root.ink }
+    Copy { text: root.t("alphaCamera"); color: root.accent; font.bold: true }
+    Hint { text: root.t("alphaHint") }
+    Action {
+      width: parent.width
+      text: root.t(alpha.running ? "stopAlpha" : root.snap.enabled ? "startAlpha" : "cameraFirst")
+      onClicked: {
+        if (alpha.running) alpha.cancel()
+        else if (!root.snap.enabled) root.page = root.alive ? "camera" : "setup"
+        else alpha.launch(["camera"])
+      }
+    }
+    JobResult { job: alpha }
+  }
+
   component SetupPage: Column {
     id: setupPage
     spacing: Style.space(10)
@@ -606,6 +759,18 @@ Panel {
       }
     }
     Hint { visible: !root.alive; text: root.t("first") }
+    Column {
+      width: parent.width
+      visible: (setupPage.info.sdks || []).some(s => s.restart)
+      spacing: Style.space(5)
+      Hint { text: root.t("refreshModules") }
+      Action {
+        width: parent.width
+        text: root.t("restart")
+        enabled: root.canRestart
+        onClicked: root.restart()
+      }
+    }
     RowLayout {
       width: parent.width
       ColumnLayout {
@@ -631,7 +796,7 @@ Panel {
         visible: !!setupPage.info.cli && !root.alive
         text: root.t("start")
         enabled: root.ready
-        onClicked: root.write([root.cli, "start"])
+        onClicked: if (root.write([root.cli, "start"])) root.refreshModules = true
       }
     }
     Repeater {
@@ -642,8 +807,8 @@ Panel {
         readonly property var sdk: modelData
         readonly property bool update: root.needsUpdate(sdk)
         readonly property bool missing: !sdk.installed && !!root.report.packages && sdk.module !== "available"
-        readonly property bool repair: !!sdk.installed && ["absent","unavailable"].includes(sdk.module)
-        readonly property bool extra: !!sdk.installed && sdk.module === "available" && sdk.missing.length > 0
+        readonly property bool repair: !sdk.restart && !!sdk.installed && ["absent","unavailable"].includes(sdk.module)
+        readonly property bool extra: !sdk.restart && !!sdk.installed && sdk.module === "available" && sdk.missing.length > 0
         width: parent.width
         spacing: Style.space(7)
         PanelSeparator { foreground: root.ink }
@@ -672,12 +837,18 @@ Panel {
             visible: card.update || card.missing || card.extra || card.repair
             enabled: !doctor.running
             text: root.t(card.update ? "upgrade" : card.missing ? "install" : card.repair ? "fix" : "add")
-            onClicked: root.setup(card.sdk.key, card.update ? ["--update", card.sdk.target] : card.extra ? ["--extras"] : [])
+            onClicked: root.setup(card.sdk.key, card.update ? ["--update", card.sdk.target] : card.repair ? ["--repair-module"] : card.extra ? ["--extras"] : [])
           }
         }
         Hint {
           visible: card.sdk.module !== "available" && !card.missing
           text: root.t("module").arg(card.sdk.module) + (card.sdk.reason ? " · " + card.sdk.reason : "")
+        }
+        Action {
+          visible: card.extra && card.sdk.missing.includes("mic-focus")
+          width: parent.width
+          text: root.t("focus")
+          onClicked: root.link("https://catalog.ngc.nvidia.com/orgs/nvidia/teams/maxine/models/afx_speaker_focus")
         }
         Hint { visible: !!text; text: (card.sdk.issues || []).join(" · ") }
         Action {
@@ -721,7 +892,7 @@ Panel {
       }
       RowLayout {
         width: parent.width
-        Action { text: root.t("restart"); enabled: root.ready; onClicked: root.restart() }
+        Action { text: root.t("restart"); enabled: root.canRestart; onClicked: root.restart() }
         Action {
           text: root.t("logs")
           onClicked: root.terminal(["journalctl","--user","-f","-n","80","-u","omarchy-broadcastd","-u","omarchy-broadcast-mic","-u","omarchy-broadcast-audiod"])

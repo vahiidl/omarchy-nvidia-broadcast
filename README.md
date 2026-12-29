@@ -1,6 +1,6 @@
 # NVIDIA Broadcast (Unofficial) for Omarchy
 
-**0.1.0** · [Setup help](AGENTS.md) · [Compatibility](PLAN.md)
+**0.2.0** · [Setup help](AGENTS.md) · [Compatibility](PLAN.md)
 
 Use your camera and microphone with [omarchy-broadcast](https://github.com/rsd/omarchy-broadcast) from the Omarchy bar. Preview your video, replace a background, clean up your mic or add eye contact. Setup checks which effects your machine can run and helps you get the missing pieces.
 
@@ -17,7 +17,7 @@ omarchy plugin add https://github.com/vahiidl/omarchy-nvidia-broadcast.git --ena
 1. Choose a bar position and click the camera icon. If the daemon is missing, **Setup** opens automatically.
 2. Choose **Install** next to **Broadcast backend** if missing. The terminal shows the AUR packages and asks before installing. Use matching kernel headers for v4l2loopback. On a new setup, review the virtual camera options and enable the daemon. If you already have a virtual camera, follow [the loopback guide](https://github.com/rsd/omarchy-broadcast/blob/main/docs/setup/loopback.md) to merge options safely.
 3. For RTX effects, install the [Linux NGC CLI](https://org.ngc.nvidia.com/setup/installers/cli) and choose **Install** by the SDK you want. Already set up? Use **Add effects** to extend an existing SDK. The wizard detects your GPU and checks the selected catalog with your existing NGC session.
-4. If the check fails, use **a** to request NVIDIA access, or **c** for first-time CLI setup. Review the recipe, license terms and download sizes, then confirm the local build and module install. Restart active services when convenient. Reopen **Setup** to check for missing effects.
+4. If the check fails, use **a** to request NVIDIA access, or **c** for first-time CLI setup. Review the recipe, license terms and download sizes, then confirm the local build and module install. Restart active services when convenient. Reopen **Setup** to check for missing effects. Run one wizard at a time. Adding models reuses installed backend modules. If a running service predates the new package, Setup suggests restarting it. **Repair** rebuilds the matching backend module without downloading the SDK again.
 5. Turn on the devices you want. Choose **Omarchy Broadcast** and **Omarchy Broadcast Mic** in your meeting or recording app. A preview uses the camera until stopped, the tab changes or the panel closes.
 
 | Choose | Standard effects | Optional features |
@@ -41,7 +41,21 @@ The wizard downloads through NVIDIA's authenticated CLI and the [pinned SDK reci
 - **Tuning** groups hardware settings into Picture, Framing, Exposure and Output. Scroll anywhere over a slider and drag to edit. Under **Output**, enable **Hide the camera when an effect can't run** if you need to hide unprocessed frames during failures or startup. Check your away image and fallback choice before a call.
 - **Setup** reports package versions, modules and unavailable stages separately. The daemon decides which effects can run together. It may fall back to raw video or audio. A selected stage alone cannot prove successful processing during a call.
 
-The panel follows the daemon's settings. There is no separate transparent camera output, speaker playback processing, offline file processor or NVIDIA MCP server in this integration. The [NVIDIA app](https://www.nvidia.com/en-us/geforce/broadcasting/broadcast-app/) has a different feature set. Use the daemon CLI for automation.
+## Tools
+
+Open **Tools** to run a task locally. Closing the panel keeps it running. Reopen Tools to stop sharing, cancel an export or see where your copy was saved. Stop live tools before restarting the backend or updating the plugin. No tools start automatically.
+
+| Task | How to use it | Required Arch packages |
+| --- | --- | --- |
+| Speakers | Choose the physical output and a filter. Start it, then choose **Broadcast Speakers** in the calling app. For speech only, 48 kHz mono. Switch the app back before stopping. | pipewire-audio and either AFX or ffmpeg with noise-suppression-for-voice for RNNoise |
+| Process a recording | Choose an effect before opening a file. CPU audio and video denoise work without an SDK. AFX offers noise, echo, both together or low-latency Studio Voice. VFX offers blur or an alpha channel. | ffmpeg, zenity for the file picker |
+| Transparent camera | Turn on the existing virtual camera first and close other clients. Start sharing, then select **Broadcast-Alpha** in a PipeWire client that accepts BGRA at 1280×720, 30 fps. **LIVE** stays on the bar during sharing. | VFX, ffmpeg, gstreamer, gst-plugin-pipewire, gst-plugins-base-libs |
+
+The GPU tools need **gcc** and the corresponding local SDK above. The plugin compiles small helpers from source in your private runtime directory. AFX uses the first GPU's architecture. Hardware support and available GPU memory affect which combinations work.
+
+- **Sharing** uses the already processed Broadcast output, including any previous effects. Starting it can wake the physical camera. Apps may ignore transparency and display black. Segmentation can reveal parts of the background. Test with a safe scene before sharing. The speaker filter adds latency and leaves routing choices to your app and PipeWire.
+- **Files** stay local. Use a regular file on a writable filesystem with hard links. Exports keep the first picture and audio tracks, omit extra tracks and may re-encode. Outputs are MP4, mono WAV for audio alone or a large lossless RGB+alpha MOV with AAC audio for transparent video. The original stays in place. Allow plenty of free disk space. Prefer constant-rate recordings with matching start times. Alpha and blur convert to constant frame rate and accept up to 4K and 120 fps, subject to NVIDIA limits.
+- **Automation** uses the daemon CLI and local commands described in [AGENTS.md](AGENTS.md). There is no MCP server in this plugin.
 
 ## Updates and recovery
 

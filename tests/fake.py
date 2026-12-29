@@ -24,7 +24,12 @@ def item(key, label, value, **extra):
                 scope="camera" if key.startswith("camera.") else "global", **extra)
 
 
-if name == "nvidia-smi":
+if name == "pw-dump":
+    print(json.dumps([{"type":"PipeWire:Interface:Node","info":{"props":{"node.name":"speaker","node.description":"Studio headphones","media.class":"Audio/Sink","object.serial":17}}}]))
+elif name in ("pw-play", "pw-record", "ffmpeg"):
+    (home / name).write_text(str(os.getpid()))
+    time.sleep(20)
+elif name == "nvidia-smi":
     print("NVIDIA GeForce RTX 4070, 605.40, 8.9")
 elif name == "curl" and (home / "online").exists():
     if "Cargo.toml" in args[-1]:

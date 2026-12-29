@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "vahid.nvidia-broadcast",
   "name": "NVIDIA Broadcast (Unofficial)",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "vahid",
   "license": "MIT",
   "description": "Control omarchy-broadcast and set up NVIDIA Maxine camera, face and microphone effects. Requires a separate backend and NVIDIA downloads for GPU effects.",

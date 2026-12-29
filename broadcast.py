@@ -16,10 +16,10 @@ ARCHS = {"7.5", "8.0", "8.6", "8.9", "9.0", "10.0", "12.0"}
 CONFIG = {"effect.privacy", "effect.privacy_mode", "effect.fallback_image", "output.mode", "output.aspect", "output.placeholder"}
 
 
-def read(*cmd, timeout=4):
+def read(*cmd, timeout=4, limit=2**20):
     try:
         p = subprocess.run(cmd, capture_output=True, timeout=timeout, check=True)
-        if len(p.stdout) <= 2**20:
+        if len(p.stdout) <= limit:
             return p.stdout.decode().strip()
     except (OSError, UnicodeError, subprocess.SubprocessError):
         pass
@@ -117,6 +117,32 @@ def versions():
         return dict(zip(keys, pool.map(upstream, keys)))
 
 
+def pending_restart():
+    """Only flag local installs newer than the running module host."""
+    raw = read("systemctl", "--user", "show", "--timestamp=unix", "-p", "Id,ActiveEnterTimestamp",
+               CLI + "d.service", CLI + "-audiod.service")
+    times = {}
+    for block in (raw or "").split("\n\n"):
+        fields = dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
+        stamp = fields.get("ActiveEnterTimestamp", "").removeprefix("@")
+        if stamp.isdigit() and int(stamp):
+            times[fields.get("Id")] = int(stamp)
+    result = set()
+    database = Path("/var/lib/pacman/local")
+    for key in BASE:
+        started = times.get(CLI + ("-audiod.service" if key == "afx" else "d.service"))
+        if not started:
+            continue
+        for prefix in (f"maxine-{key}-sdk-local", f"{CLI}-maxine-{key}-git", f"{CLI}-maxine-{key}-bin"):
+            try:
+                if any(p.stat().st_mtime > started + 1 for p in database.glob(prefix + "-*/desc")):
+                    result.add(key)
+                    break
+            except OSError:
+                continue
+    return result
+
+
 def doctor(online=False, cached=None):
     pkgs = packages()
     rows = records("modules", "list")
@@ -127,6 +153,7 @@ def doctor(online=False, cached=None):
     version = release[1] if release else ""
     base = dict(installed=version, target=targets.get("base"),
                 comparison=compare(version, targets.get("base")))
+    stale = pending_restart() if rows else set()
     sdks = []
     for key, baseline in BASE.items():
         name = f"maxine-{key}"
@@ -138,7 +165,7 @@ def doctor(online=False, cached=None):
         target = latest or baseline
         sdks.append(dict(key=key, installed=installed, target=target, pinned=baseline,
                          comparison=compare(installed, target), online=bool(latest),
-                         module=status, reason=module.get("reason", "")[:240],
+                         restart=key in stale, module=status, reason=module.get("reason", "")[:240],
                          selected=[s["id"] for s in stages if s.get("selected")],
                          missing=missing_stages(stages),
                          issues=list(dict.fromkeys(s["reason"][:180] for s in stages
@@ -224,7 +251,7 @@ STAGES = {
 }
 
 
-def additions(controls, rows):
+def additions(controls, rows, stale=None):
     if not rows:
         for control in controls:
             control["needsInstall"] = False
@@ -240,7 +267,7 @@ def additions(controls, rows):
         else:
             missing = list(names.values())
         if missing:
-            result.append(dict(key=key, names=missing, extra=bool(module),
+            result.append(dict(key=key, names=missing, extra=bool(module), restart=key in (stale or ()),
                                page="mic" if key == "afx" else "camera"))
     covered = {item["key"] for item in result}
     for control in controls:
@@ -275,7 +302,7 @@ def view():
             s["options"] = [dict(value="", label="None")] + gallery("away")
         if s["id"] == "effect.background.mode":
             data["gallery"] = gallery("background")
-    data["addOns"] = additions(controls, records("modules", "list"))
+    data["addOns"] = additions(controls, records("modules", "list"), pending_restart())
     data["controls"] = controls
     return data
 

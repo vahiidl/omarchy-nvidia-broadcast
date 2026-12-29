@@ -1,5 +1,6 @@
 """Interactive setup, always run in the user's own terminal. No unattended mode."""
 import argparse
+import fcntl
 import os
 import platform
 import re
@@ -248,7 +249,7 @@ def virtual_camera():
         print("Output", loopback() or "missing, check DKMS and reboot")
 
 
-def backend(key, pkgs):
+def backend(key, pkgs, repair=False):
     variant = next((v for v in ("git", "bin") if CLI + "-" + v in pkgs), "bin")
     core = CLI + "-" + variant
     if core not in pkgs and shutil.which(CLI):
@@ -265,12 +266,15 @@ def backend(key, pkgs):
         module = f"{CLI}-maxine-{key}-{variant}"
         if module not in wanted:
             wanted.append(module)
-    print("AUR packages run third-party build code. Review changes and dependencies.")
-    print("If unavailable, follow the source build guide linked from", LINKS["base"])
-    if not shutil.which("yay"):
-        print("Install with your AUR helper", *wanted)
-    elif offer("yay", "-S", *wanted):
-        run("systemctl", "--user", "daemon-reload")
+    if key != "base" and not repair and core in pkgs and module in pkgs:
+        print("The backend and", module, "are already installed. Skipping the AUR build.")
+    else:
+        print("AUR packages run third-party build code. Review changes and dependencies.")
+        print("If unavailable, follow the source build guide linked from", LINKS["base"])
+        if not shutil.which("yay"):
+            print("Install with your AUR helper", *wanted)
+        elif offer("yay", "-S", *wanted):
+            run("systemctl", "--user", "daemon-reload")
     if not shutil.which(CLI):
         return
     if key == "base":
@@ -287,6 +291,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--update", metavar="VERSION")
     mode.add_argument("--extras", action="store_true")
+    mode.add_argument("--repair-module", action="store_true")
     args = parser.parse_args()
     key = args.component
     if args.update is not None and (key == "base" or not re.fullmatch(
@@ -294,11 +299,27 @@ def main():
         parser.error("Expected an SDK package version")
     if os.getuid() == 0 or platform.machine() != "x86_64":
         raise RuntimeError("Run as a regular user on x86_64 Omarchy.")
+    cache = Path.home() / ".cache/omarchy-nvidia-broadcast"
+    cache.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with (cache / "setup.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError("Another Broadcast setup is open. Finish it before starting a new one.")
+        install(args)
+
+
+def install(args):
+    key = args.component
     pkgs = packages()
     if pkgs is None:
         raise RuntimeError("Cannot read the Arch package database.")
     print("Omarchy Broadcast ·", key.upper(), "setup")
-    if key == "base" or sdk(key, pkgs, args.update, args.extras):
+    if args.repair_module:
+        if key == "base" or f"maxine-{key}-sdk-local" not in pkgs:
+            raise RuntimeError("Module repair needs an installed SDK. Reopen Setup.")
+        backend(key, pkgs, repair=True)
+    elif key == "base" or sdk(key, pkgs, args.update, args.extras):
         backend(key, pkgs)
 
 

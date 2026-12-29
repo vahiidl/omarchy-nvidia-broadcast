@@ -17,9 +17,15 @@ Work from the plugin root, usually `~/.config/omarchy/plugins/vahid.nvidia-broad
 - **Partial module**. Check the stage list, then choose Add effects. For a rebuild from the terminal use the SDK command with `--extras`. Compare against GitHub with `python3 -B broadcast.py doctor --online` only when requested. A failed online check reports an unknown update status. The bundled comparison is available for offline diagnosis. The panel checks GitHub when Setup opens with the daemon running unless checkUpdates is false. Results are reused for 15 minutes. This compares Arch recipes only.
 - **Backend**. If the daemon is stopped use Setup → Start daemon. Check the user journal for omarchy-broadcastd, omarchy-broadcast-mic and omarchy-broadcast-audiod. If the loopback step failed, check kernel headers, DKMS, `/etc/modprobe.d/omarchy-broadcast.conf` and `/etc/modules-load.d/v4l2loopback.conf`. Compare with the example in `/usr/share/doc/omarchy-broadcast/examples/modprobe.d/`. Repair or undo only files the wizard created after checking for later changes. Never unload an in-use module. See [loopback](https://github.com/rsd/omarchy-broadcast/blob/main/docs/setup/loopback.md) and [mic](https://github.com/rsd/omarchy-broadcast/blob/main/docs/setup/microphone.md).
 
+## Local tools
+
+Run `python3 -B media.py devices` for current PipeWire output serials. The widget launches one foreground process per task. The speaker destination, effect choices and job results live in the widget. Running jobs outlive the panel. Shell exit, unloading the widget or stopping a task ends its pipeline. Close the app stream first and reselect your original output if needed.
+
+For a file the user selected, use `python3 -B media.py file --effect cpu --input /absolute/path/to/clip.mp4`. For playback with explicit consent use `python3 -B media.py speakers --effect rnnoise --target SERIAL` with the selected serial. Stop with Ctrl+C. Only start `python3 -B media.py camera` on explicit request to share video. It opens the virtual loopback and can cause capture even with no viewer. No tools directly set a system default. If a failed export leaves a hidden .broadcast- directory, check its contents and confirm no active export before cleanup.
+
 ## Development
 
-DragSlider.qml leaves wheel events to the page and commits on release. Broadcast.qml owns the shell IPC, transient UI, preview lease and argv-only writes. broadcast.py reads the CLI JSON and metadata. setup.py is the interactive installer. Omarchy owns placement and refreshIntervalSec (2–120 seconds). For example set it to 10 from bar settings to refresh less often while open. The daemon persists effects, device and configuration changes. Do not edit its state files. Add labels to i18n/en.json and use plain text for external data.
+DragSlider.qml leaves wheel events to the page and commits on release. Broadcast.qml owns the shell IPC, transient UI, preview lease and argv-only writes. broadcast.py reads the CLI JSON and metadata. setup.py serializes interactive installations with a file lock. media.py owns the private pipeline and temporary outputs. native/ contains the streaming workers built against local SDKs at runtime. Omarchy owns placement and refreshIntervalSec (2–120 seconds). For example set it to 10 from bar settings to refresh less often while open. The daemon persists effects, device and configuration changes. Do not edit its state files. Add labels to i18n/en.json and use plain text for external data.
 
 Run from the root with Arch's vercmp, jq, ImageMagick, Quickshell, Omarchy, Sway, D-Bus and grim installed.
 
@@ -27,8 +33,12 @@ Run from the root with Arch's vercmp, jq, ImageMagick, Quickshell, Omarchy, Sway
 omarchy plugin validate .
 python3 -B -m unittest discover -s tests -b
 bash tests/slider.sh
+bash tests/files.sh
+timeout 30 bash tests/pipewire.sh
+# Optional, with the local AFX and VFX SDKs and an NVIDIA GPU
+bash tests/files.sh --gpu
 bash tests/render.sh
 THEME=catppuccin-latte bash tests/render.sh /tmp/broadcast-light
 ```
 
-The render test uses a disposable home, private headless compositor and session bus, fake devices, rejected writes and a synthetic preview JPEG. Inspect the captures for overflow, contrast, raw markup and disabled states. Real NGC authentication, package installation, hardware processing and calls require separate user testing. Keep all test captures and personal data out of source control.
+The media tests generate short synthetic clips. The PipeWire test needs the Tools dependencies in README, jq and WirePlumber. It starts an isolated server with dummy playback devices, checks unplug behavior and reads synthetic BGRA frames. The render test uses a disposable home, private headless compositor and session bus, fake devices, rejected writes and a synthetic preview JPEG. Inspect the captures for overflow, contrast, raw markup and disabled states. Real NGC authentication, package installation, hardware processing and calls require separate user testing. Keep all test captures and personal data out of source control.
